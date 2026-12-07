@@ -21,10 +21,10 @@
 
 - 워크플로: [`.github/workflows/ci.yml`](.github/workflows/ci.yml)
   - PR과 `main` 푸시 때 `ubuntu-latest`에서 프런트엔드 빌드(`tsc -b && vite build`)와 `pytest`로 검증합니다.
-  - `main` 푸시에서 테스트를 통과하면 Docker 이미지를 `ghcr.io/casewingit/trip:sha-<커밋>`과 `:main`으로 GHCR에 올립니다.
+  - `main` 푸시에서 테스트를 통과하면 Docker 이미지를 `ghcr.io/wingcraft-co/tripwiki:sha-<커밋>`과 `:main`으로 GHCR에 올립니다.
 - 홈서버의 `home-deployer`가 5분마다 확인해 새 이미지가 있으면 받아서 교체합니다. 서버에서는 빌드하지 않습니다.
   - 결과는 이 저장소 이슈(`deploy:success` / `deploy:failed`)로 남습니다.
-  - 배포기 설명: [casewingit/linux-server-setting `deployer/`](https://github.com/casewingit/linux-server-setting/tree/main/deployer)
+  - 배포기 설명: [wingcraft-co/linux-server-setting `deployer/`](https://github.com/wingcraft-co/linux-server-setting/tree/main/deployer)
 - 비상시 수동 빌드·배포는 [`docs/OPERATIONS.md`](docs/OPERATIONS.md) 4장을 따릅니다:
 
 ```bash
@@ -72,4 +72,4 @@ curl -X POST http://127.0.0.1:9002/api/admin/sync
 ## 운영 체크리스트
 
 - 키·계정 설정, 결정 대기 항목, 정기 검수 일정, 배포 절차는 [`docs/OPERATIONS.md`](docs/OPERATIONS.md)에 있습니다.
-- 홈서버 공통 런칭·`home-deployer`·GA4/Clarity·검색 등록·Cloudflare AI 봇 운영 플레이북은 [casewingit/linux-server-setting `docs/09-launch-seo-analytics-and-ops-playbook.md`](https://github.com/casewingit/linux-server-setting/blob/main/docs/09-launch-seo-analytics-and-ops-playbook.md)를 참고합니다.
+- 홈서버 공통 런칭·`home-deployer`·GA4/Clarity·검색 등록·Cloudflare AI 봇 운영 플레이북은 [wingcraft-co/linux-server-setting `docs/09-launch-seo-analytics-and-ops-playbook.md`](https://github.com/wingcraft-co/linux-server-setting/blob/main/docs/09-launch-seo-analytics-and-ops-playbook.md)를 참고합니다.

@@ -19,7 +19,7 @@ SITE_ALT_NAME = "TripWiki"
 # Initial editorial assembly of these public city documents (not a fact verification date).
 CITY_DOCUMENT_REVISION = "2026-11-28"
 MOFA_URL = "https://www.0404.go.kr/ntnSafetyInfo/list"
-ISSUES_URL = "https://github.com/casewingit/trip/issues"
+ISSUES_URL = "https://github.com/wingcraft-co/tripwiki/issues"
 SOURCES = (
     ("Open-Meteo — 날씨 및 대기질", "https://open-meteo.com/"),
     ("ExchangeRate-API — 환율", "https://www.exchangerate-api.com/"),

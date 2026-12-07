@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 # Build and test on every PR/push. On main, publish the image to GHCR; the home server's
-# home-deployer (casewingit/linux-server-setting/deployer) pulls it within 5 minutes.
+# home-deployer (wingcraft-co/linux-server-setting/deployer) pulls it within 5 minutes.
 concurrency:
   group: trip-ci-${{ github.ref }}
   cancel-in-progress: true
@@ -80,8 +80,8 @@ jobs:
           push: true
           provenance: false
           tags: |
-            ghcr.io/casewingit/trip:sha-${{ github.sha }}
-            ghcr.io/casewingit/trip:main
+            ghcr.io/wingcraft-co/tripwiki:sha-${{ github.sha }}
+            ghcr.io/wingcraft-co/tripwiki:main
           labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
@@ -89,6 +89,6 @@ jobs:
       - name: Keep only the newest 10 image versions
         uses: actions/delete-package-versions@v5
         with:
-          package-name: trip
+          package-name: tripwiki
           package-type: container
           min-versions-to-keep: 10
