@@ -24,8 +24,8 @@ from fastapi.staticfiles import StaticFiles
 from . import db, seo
 from .airports import DEST_AIRPORTS, flight_search
 from .flight_prices import build_flight_price_view
-from .holiday_supplements import merged_feed, source_note
-from .holidays import city_holidays
+from .holiday_supplements import SUPPLEMENTS, VERIFIED_AT, merged_feed, source_note
+from .holidays import HOLIDAY_CAVEATS, HOLIDAY_FAQS, calendar_state, city_holidays, country_events
 from .city_guides import CITY_GUIDES
 from .rate_limit import CooldownTracker, SlidingWindowRateLimiter
 from .reliability import advisory_view, power_view
@@ -825,6 +825,80 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
         **base,
         "price": price,
     }
+
+
+def _build_holidays_tool(reference_date) -> dict:
+    countries = {}
+    for dest in DESTINATIONS:
+        code = dest['country_code']
+        if code == 'KR':
+            continue
+        if code not in countries:
+            countries[code] = {
+                'country_code': code, 'country_ko': dest['country_name_ko'], 'country_en': dest['country_name_en'],
+                'flag': dest['flag'], 'region': dest['region'], 'popular': False, 'cities': [],
+                'caveat': HOLIDAY_CAVEATS.get(code), 'source': source_note(code),
+            }
+        country = countries[code]
+        country['popular'] |= dest['popular']
+        country['cities'].append({'id': dest['id'], 'city_ko': dest['city_name_ko'], 'city_url': seo.city_path(dest)})
+
+    events = []
+    for code, country in countries.items():
+        row = db.get_holidays(code) or {}
+        feed = merged_feed(code, row.get('holidays', []))
+        supplement_days = {h['date'] for h in SUPPLEMENTS.get(code, [])}
+        upcoming = country_events(country, feed, reference_date, supplement_days)
+        country.update(holiday_state=calendar_state(code, upcoming, row.get('state')),
+                       event_count=len(upcoming), long_break_count=sum(e['is_long_break'] for e in upcoming))
+        events.extend(upcoming)
+    ordered = sorted(countries.values(), key=lambda c: (not c['popular'], c['country_ko']))
+    events.sort(key=lambda e: (e['start_date'], e['country_ko'], e['name_ko']))
+    return {
+        'page_meta': seo.holidays_tool_meta(), 'reference_date': reference_date.isoformat(),
+        'last_sync_at': (db.get_latest_sync_log() or {}).get('finished_at'),
+        'freshness': {'schedule_label': f'매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)',
+                      'label': f'공식 보강 자료 검수일: {VERIFIED_AT}', 'verified_at': VERIFIED_AT},
+        'summary': {
+            'total_countries': len(ordered), 'total_cities': sum(len(c['cities']) for c in ordered),
+            'covered_countries': sum(c['holiday_state'] in ('has_events', 'confirmed_empty') for c in ordered),
+            'unsupported_countries': sum(c['holiday_state'] == 'unsupported' for c in ordered),
+            'unavailable_countries': sum(c['holiday_state'] == 'unavailable' for c in ordered),
+            'total_events': len(events), 'long_break_count': sum(e['is_long_break'] for e in events),
+            'months': sorted({e['month'] for e in events}),
+        },
+        'countries': ordered, 'events': events, 'faqs': HOLIDAY_FAQS,
+    }
+
+
+def _cached_holidays_tool() -> tuple[dict, str]:
+    today = datetime.now(KST).date()
+    key = _cache_key('holidays_tool', today)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, 'HIT'
+    payload = _build_holidays_tool(today)
+    _cache_set(key, payload)
+    return payload, 'MISS'
+
+
+@app.get('/api/tools/holidays')
+def holidays_tool(response: Response) -> dict:
+    payload, status = _cached_holidays_tool()
+    response.headers['X-TripWiki-Cache'] = status
+    response.headers['Cache-Control'] = 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600'
+    return payload
+
+
+@app.api_route('/tools/holidays/', methods=['GET', 'HEAD'], include_in_schema=False)
+def redirect_holidays_tool() -> RedirectResponse:
+    return RedirectResponse('/tools/holidays', status_code=301)
+
+
+@app.api_route('/tools/holidays', methods=['GET', 'HEAD'], include_in_schema=False)
+def holidays_tool_document() -> HTMLResponse:
+    payload, _ = _cached_holidays_tool()
+    return HTMLResponse(seo.render_html(STATIC_DIR, payload['page_meta'], seo.holidays_tool_body(payload)))
 
 
 @app.get("/api/policies/{slug}")

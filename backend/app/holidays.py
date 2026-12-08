@@ -289,3 +289,92 @@ def city_holidays(
 def _next_day(iso: str) -> str:
     from datetime import timedelta
     return (date.fromisoformat(iso) + timedelta(days=1)).isoformat()
+
+
+HOLIDAY_CAVEATS = {
+    'MY': '말레이시아는 공식 연방·주별 공휴일 보강 준비 중입니다. 출발 전 현지 공식 달력을 별도 확인하세요.',
+    'AE': '이슬람 명절은 월출 관측으로 확정되어 공식 달력에서 제외되어 있습니다. 방문 전 UAE 정부 최신 공지를 확인하세요.',
+    'PH': '이슬람 명절은 별도 대통령 포고 후 추가됩니다.',
+    'ID': '공동휴가(cuti bersama)는 제외되며, 이슬람 명절(예정) 날짜는 월출 관측에 따라 변동될 수 있습니다.',
+}
+HOLIDAY_FAQS = [
+    {'question': '해외여행 시 현지 대형 연휴(춘절·뗏·송끄란·골든위크)를 피해야 하는 이유는 무엇인가요?',
+     'answer': '귀성객과 여행객이 몰려 열차와 숙소가 빨리 매진되거나 요금이 오를 수 있습니다. 꼭 피할 필요는 없지만, 일정이 겹치면 교통편을 먼저 예약하고 방문할 상점과 관공서의 휴무일을 확인하세요.'},
+    {'question': '발리 녜피(침묵의 날)에는 공항과 상점이 실제로 문을 닫나요?',
+     'answer': '녜피에는 통상 발리 공항의 정기 여객편 운항이 약 24시간 중단되고 대부분의 상점이 쉽니다. 외출도 제한되므로 항공사와 숙소에 당해 연도 운항 중단 시간, 체크인과 식사 가능 여부를 확인하세요.'},
+    {'question': 'UAE·필리핀·인도네시아의 이슬람 명절이 (예정)이거나 제외된 이유는 무엇인가요?',
+     'answer': '월출 관측이나 정부의 별도 발표로 날짜가 확정되기 때문입니다. UAE의 관측 대상 명절은 공식 보강 목록에서 제외하고, 필리핀은 별도 대통령 포고를 기다립니다. 인도네시아의 예정일은 바뀔 수 있으므로 방문 전 최신 공지를 확인하세요.'},
+    {'question': '같은 나라라도 도시마다 공휴일이 다른 경우가 있나요?',
+     'answer': '네. 스페인의 카탈루냐나 호주의 빅토리아주처럼 지역에만 적용되는 휴일이 있습니다. 전국 휴일과 달리 지역 휴일에는 적용 도시를 따로 표시하므로 실제 방문 도시를 확인하세요.'},
+]
+
+_SUBDIVISION_LABELS = {'ES-CT': '카탈루냐', 'AU-VIC': '빅토리아주', 'AU-NSW': '뉴사우스웨일스주'}
+
+
+def _scope_label(city):
+    region = _SUBDIVISION_LABELS.get(CITY_SUBDIVISIONS.get(city['id']))
+    return f"{city['city_ko']}({region})" if region else city['city_ko']
+
+
+def country_events(country, feed, reference_date, supplement_days):
+    """Build date intervals without the city widget's five-item limit.
+
+    Coalesce duplicate names on one day before merging adjacent days. A
+    regional break must not grow across days that apply to different cities.
+    """
+    code = country['country_code']
+    cities = country['cities']
+    until = date(reference_date.year + 1, 12, 31)
+    days = {}
+    for h in feed:
+        try:
+            day = date.fromisoformat(h['date'])
+        except (KeyError, ValueError, TypeError):
+            continue
+        if not reference_date <= day <= until:
+            continue
+        applicable = {c['id'] for c in cities if applies_to_city(h, CITY_SUBDIVISIONS.get(c['id']))}
+        en = h.get('name') or h.get('localName') or ''
+        name = h.get('name_ko') or korean_name(code, en) or en
+        if not name or not applicable:
+            continue
+        row = days.setdefault((name, day), {'ids': set(), 'national': False, 'tentative': False,
+                                           'en': en, 'local': h.get('localName') or en})
+        row['ids'].update(applicable)
+        row['national'] |= bool(h.get('global', True))
+        row['tentative'] |= '(예정)' in name or '(Tentative Date)' in en
+
+    events = []
+    for (name, day), row in sorted(days.items()):
+        iso = day.isoformat()
+        targets = [c for c in cities if c['id'] in row['ids']]
+        scope = None if row['national'] else ', '.join(_scope_label(c) for c in targets) + ' 한정'
+        label = country['source']['label'] if iso in supplement_days else 'Nager.Date'
+        prev = events[-1] if events else None
+        if (prev and prev['name_ko'] == name and prev['scope_note'] == scope
+                and _next_day(prev['end_date']) == iso):
+            prev['end_date'] = iso
+            prev['duration_days'] += 1
+            prev['is_long_break'] = prev['duration_days'] >= 3
+            prev['is_tentative'] |= row['tentative']
+            if label not in prev['source_label']:
+                prev['source_label'] += ' / ' + label
+            continue
+        events.append({
+            'id': f'{code}:{iso}:{name}', 'country_code': code, 'country_ko': country['country_ko'],
+            'flag': country['flag'], 'region': country['region'], 'start_date': iso, 'end_date': iso,
+            'month': iso[:7], 'duration_days': 1, 'is_long_break': False, 'is_tentative': row['tentative'],
+            'name_ko': name, 'local_name': row['local'], 'name_en': row['en'], 'scope_note': scope,
+            'cities': targets, 'source_label': label,
+        })
+    return events
+
+
+def calendar_state(code, events, stored_state):
+    if events:
+        return 'has_events'
+    if code == 'MY' or stored_state == 'unsupported':
+        return 'unsupported'
+    if stored_state in ('has_events', 'confirmed_empty'):
+        return 'confirmed_empty'
+    return 'unavailable'

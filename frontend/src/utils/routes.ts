@@ -1,6 +1,9 @@
 import type { MouseEvent } from "react";
 import type { PageMeta } from "../types";
 
+export const HOLIDAYS_TOOL_PATH = "/tools/holidays";
+export const isHolidaysToolPath = (path: string) => path === HOLIDAYS_TOOL_PATH || path === `${HOLIDAYS_TOOL_PATH}/`;
+
 export const POLICY_LINKS = {
   "/about": "서비스 소개",
   "/sources": "데이터 출처와 갱신 기준",
@@ -30,7 +33,7 @@ export function followLocalLink(event: MouseEvent<HTMLAnchorElement>, navigate: 
   }
   const url = new URL(event.currentTarget.href);
   if (url.origin !== window.location.origin || url.search || url.hash ||
-      !(url.pathname === "/" || cityAt(url.pathname) || isPolicyPath(url.pathname))) return false;
+      !(url.pathname === "/" || isHolidaysToolPath(url.pathname) || cityAt(url.pathname) || isPolicyPath(url.pathname))) return false;
   event.preventDefault();
   navigate(url.pathname);
   return true;
