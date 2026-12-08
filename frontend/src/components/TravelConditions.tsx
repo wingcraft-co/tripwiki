@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { FreshnessItem, PublicHoliday, RefreshFeedback, TripBriefingResponse } from "../types";
 import { formatShortWeekday, getAqiMeta, getOutfitTip, getWeatherMeta } from "../utils/time";
+import { VOLTAGE_TOOL_PATH, type FollowLink } from "../utils/routes";
 import { WeatherIcon } from "./WeatherIcon";
 import { trackEvent } from "../utils/analytics";
 
@@ -177,7 +178,7 @@ export function CurrencyExchange({
   </section>;
 }
 
-export function LocalEssentials({trip}: {trip: TripBriefingResponse}) {
+export function LocalEssentials({trip, onFollowLink}: {trip: TripBriefingResponse; onFollowLink: FollowLink}) {
   const d = trip.destination;
   const pin = {compatible:"핀 규격 일치", partial:"콘센트별 핀 확인", adapter_needed:"핀 어댑터 필요"}[trip.pin_fit];
   const voltage = {compatible:"정격 전압 일치", voltage_mismatch:"전압대 상이 (단일 전압 기기 주의)", check_label:"기기 입력 전압 확인 필요"}[trip.electrical_fit];
@@ -191,6 +192,7 @@ export function LocalEssentials({trip}: {trip: TripBriefingResponse}) {
       <div><dt>식수</dt><dd>{d.tap_water}</dd></div>
       <div><dt>언어와 팁</dt><dd>{d.language}, {d.tip_culture}</dd></div>
     </dl>
+    <a className="tb-link tb-voltage-all" href={VOLTAGE_TOOL_PATH} onClick={onFollowLink}>국가별 전압·돼지코 전체 비교 →</a>
   </section>;
 }
 

@@ -109,6 +109,36 @@ def home_meta() -> dict:
     )
 
 
+VOLTAGE_TOOL_NAME = "국가별 전압·돼지코 어댑터 판정기"
+VOLTAGE_FAQS = [
+    {"question": "돼지코(어댑터)와 변압기는 무엇이 다른가요?",
+     "answer": "돼지코는 플러그 모양만 바꾸며 전압이나 주파수는 바꾸지 않습니다. 변압기는 전압을 바꿉니다. 꽂히는지와 별개로 기기의 입력 전압(V)과 주파수(Hz)가 현지 전원에 맞는지 확인하세요."},
+    {"question": "한국 220V 드라이기·고데기를 일본(100V)·미국(120V)에서 써도 되나요?",
+     "answer": "220V 전용이면 돼지코만 끼워 사용하지 마세요. 입력 라벨이 100–240V, 50/60Hz라면 현지 전원을 지원합니다. 전압 선택 스위치가 있다면 연결 전에 제조사 지침에 맞게 설정하고, 어댑터 허용 전류·전력도 확인하세요. 고출력 기기는 숙소 비치 제품이 대안입니다."},
+    {"question": "유럽 C타입 콘센트에 한국 F타입 플러그가 그대로 꽂히나요?",
+     "answer": "항상 맞지는 않습니다. 가는 C형 핀 전용 콘센트에는 더 굵은 F형 핀이 들어가지 않을 수 있고, C형 콘센트는 접지를 제공하지 않습니다. 억지로 꽂지 말고 접지가 필요한 기기는 접지를 유지하는 콘센트와 어댑터를 사용하세요."},
+    {"question": "일본 도쿄(50Hz)와 오사카(60Hz)의 주파수 차이는 신경 써야 하나요?",
+     "answer": "두 도시는 모두 100V지만 도쿄는 50Hz, 오사카는 60Hz입니다. 입력 라벨에 50/60Hz와 100V가 모두 포함된 기기는 두 곳의 전원을 지원합니다. 한 주파수 전용인 모터·타이머 기기는 제조사 안내를 확인하세요."},
+]
+
+
+def voltage_tool_meta() -> dict:
+    def schema(base, url):
+        return [
+            {"@type": "WebPage", "name": VOLTAGE_TOOL_NAME, "url": url, "inLanguage": "ko"},
+            {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                    "@type": "Answer", "text": qa["answer"]}} for qa in VOLTAGE_FAQS]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": VOLTAGE_TOOL_NAME, "item": url}]},
+        ]
+
+    return page_meta(f"{VOLTAGE_TOOL_NAME} | 24개국 39개 도시 플러그 총정리 — {SITE_NAME}",
+                     "한국 출발 기준 24개국 39개 도시의 전압·주파수·플러그를 비교하세요. 출발국을 바꾸면 핀 어댑터 필요 여부와 기기 입력 전압 확인 사항을 다시 판정합니다.",
+                     "/tools/voltage", schema)
+
+
 def city_meta(dest: dict) -> dict:
     city = dest["city_name_ko"]
     def schema(base, url):
@@ -150,7 +180,41 @@ def city_index(destinations) -> str:
 
 def home_body() -> str:
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
+                         f'<p>{link("국가별 전압과 돼지코 어댑터 확인", "/tools/voltage")}</p>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
+
+
+def voltage_tool_body(payload: dict) -> str:
+    origin = payload["origin"]
+    name = escape(origin["country_name_ko"])
+    options = ''.join(
+        f'<option value="{escape(o["code"])}"{" selected" if o["code"] == origin["code"] else ""}>'
+        f'{escape(o["country_name_ko"])}</option>' for o in payload["origins"])
+    pin = {"adapter_needed": "핀 어댑터 필요", "partial": "일부 핀만 호환", "compatible": "핀 규격 일치"}
+    electric = {"voltage_mismatch": "전압대 다름", "check_label": "기기 입력 라벨 확인", "compatible": "정격 전압 일치"}
+    rows = ''.join(
+        f'<tr><th scope="row">{escape(i["country_ko"])} · {link(i["city_ko"], i["city_url"])}</th>'
+        f'<td>{escape(i["voltage"])}</td><td>{escape(" / ".join(i["plug_types"]))}</td>'
+        f'<td>{pin[i["pin_fit"]]}</td><td>{electric[i["electrical_fit"]]}</td></tr>' for i in payload["items"])
+    faqs = ''.join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload["faqs"])
+    adapter = payload["adapter_item"]
+    offer = ""
+    if adapter:
+        offer = (f'<section><h2>멀티어댑터 안내</h2><p>{escape(payload["coupang_disclosure"])}</p>'
+                 f'<p><a href="{escape(adapter["url"])}" rel="sponsored noopener noreferrer">'
+                 f'{escape(adapter["name"])}</a></p><p>멀티어댑터는 변압기가 아닙니다.</p></section>')
+    s = payload["summary"]
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link("홈", "/")} / 전압·플러그</nav><h1>{VOLTAGE_TOOL_NAME}</h1>
+        <form method="get" action="/tools/voltage"><label>출발국 <select name="from">{options}</select></label>
+        <button type="submit">다시 판정</button></form>
+        <p>{name} 기준 전원: {origin['voltage']}V / {origin['frequency']}Hz · {escape(' / '.join(origin['plug_types']))}형.</p>
+        <p>핀 모양과 전압은 별도로 확인하세요. 핀 규격이 맞아도 기기의 입력 라벨이 현지 전압과 주파수를 지원해야 합니다.</p>
+        <table><caption>{name} 출발 · {s['total_countries']}개국 {s['total_cities']}개 도시 전압·플러그 판정표</caption>
+        <thead><tr><th scope="col">국가·도시</th><th scope="col">전압·주파수</th><th scope="col">콘센트 형식</th>
+        <th scope="col">핀 어댑터 판정</th><th scope="col">전압 판정</th></tr></thead><tbody>{rows}</tbody></table>
+        <section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>{offer}
+    ''')
 
 
 def city_body(
@@ -324,7 +388,7 @@ def render_html(static_dir: Path, meta: dict, body: str) -> str:
 def sitemap_xml() -> bytes:
     base = public_base_url()
     tree = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    urls = [("/", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
+    urls = [("/", None), ("/tools/voltage", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
             *((f"/{slug}", None) for slug in POLICIES)]
     for path, updated in urls:
         element = SubElement(tree, "url")
@@ -343,5 +407,6 @@ def llms_text() -> str:
         f"# {SITE_NAME}", "", "> 출발지와 여행지의 시차, 날씨, 전압, 입국, 안전 정보를 비교하는 한국어 여행 준비 서비스.",
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
-        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)", *policies, "", "## 도시별 브리핑", "", *cities, "",
+        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
+        f"- [{VOLTAGE_TOOL_NAME}]({base}/tools/voltage): 출발국별 핀 호환 여부와 현지 전압·주파수 비교.", *policies, "", "## 도시별 브리핑", "", *cities, "",
     ])

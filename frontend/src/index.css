@@ -459,3 +459,49 @@ body:has(.tb-layout-editor[open],.tb-directory[open]) {overflow:hidden}
 .tb-refresh-note[data-status=refreshed] {color:var(--tb-free)}
 .tb-refresh-note[data-status=rate_limited],.tb-refresh-note[data-status=fallback_cache],.tb-refresh-note[data-status=network_fallback] {color:var(--tb-visa)}
 .tb-flight-freshness {margin:10px 0 0}
+
+/* Voltage tool — keep mechanical fit separate from electrical safety. */
+.tb-voltage-nav {white-space:nowrap;font-weight:650}
+.tb-voltage-nav[aria-current=page] {color:var(--tb-brand);background:var(--tb-wash)}
+.tb-voltage-all {display:inline-block;margin-top:16px;font:var(--tb-label);font-weight:600}
+.tb-voltage {padding-top:clamp(28px,4vw,60px)}
+.tb-voltage header .tb-intro {margin-top:8px}
+.tb-v-kpis,.tb-v-plugs {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.tb-v-kpis {margin-top:18px}
+.tb-v-kpis span,.tb-v-plugs span {border-radius:8px;background:var(--tb-wash);padding:5px 11px;font:var(--tb-label)}
+.tb-v-check {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:24px 36px;background:var(--tb-wash);padding:32px 36px;border-radius:var(--tb-card);margin-top:24px;align-items:start}
+.tb-v-field,.tb-v-search {display:grid;gap:6px;margin-block:16px;font:var(--tb-label);color:var(--tb-ink)}
+.tb-v-devices legend,.tb-v-filters legend {font:var(--tb-label);font-weight:650;color:var(--tb-ink);margin-bottom:6px}
+.tb-v-devices small {color:var(--tb-muted);font-size:14px;font-weight:400}
+.tb-v-devices label {display:flex;align-items:center;gap:8px;min-height:40px;cursor:pointer;font:var(--tb-label)}
+.tb-v-devices input {width:18px;height:18px}
+.tb-voltage-result {padding:24px;border-radius:var(--tb-card);background:var(--tb-paper);font:var(--tb-label)}
+.tb-v-location,.tb-v-list button span:first-child {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.tb-v-verdict {margin-block:8px;font:var(--tb-sub)}
+.tb-voltage [data-fit=adapter_needed]{color:var(--tb-brand)}
+.tb-voltage [data-fit=partial]{color:#91521a}
+.tb-voltage [data-fit=compatible]{color:var(--tb-free)}
+.tb-v-spec {display:flex;align-items:baseline;flex-wrap:wrap;gap:8px;font-variant-numeric:tabular-nums}
+.tb-v-spec strong {font:var(--tb-judgment)}
+.tb-v-plugs {margin-block:8px}
+.tb-v-caution {border-top:var(--tb-rule);padding-top:12px}
+.tb-v-advice {display:grid;gap:8px;line-height:1.6;margin-block:12px}
+.tb-v-warning {display:block;color:#92400e}
+.tb-v-product {margin-top:16px;padding-top:16px;border-top:var(--tb-rule)}
+.tb-v-product [data-disclosure] {font-size:14px;margin-bottom:8px}
+.tb-v-loading {padding:20px;border-radius:var(--tb-card);background:var(--tb-paper)}
+.tb-v-loading span {max-width:90%;margin-top:12px}
+.tb-v-index,.tb-v-faq {margin-top:clamp(32px,5vw,64px)}
+.tb-v-search {max-width:540px}
+.tb-v-filters {margin-block:12px;min-width:0}
+.tb-v-filters button {margin:0 6px 6px 0;border-radius:999px;padding:7px 14px;min-height:38px;background:var(--tb-wash);font:var(--tb-label)}
+.tb-v-filters button[aria-pressed=true] {background:var(--tb-ink);color:white}
+.tb-v-count {margin-top:16px}
+.tb-v-list {margin-top:12px;border-top:var(--tb-rule)}
+.tb-v-list li {display:flex;align-items:center;gap:12px;border-bottom:var(--tb-rule);font:var(--tb-label)}
+.tb-v-list li > button {flex:1;display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr) minmax(0,1fr);align-items:center;gap:8px;text-align:left;padding:16px 4px;min-width:0}
+.tb-v-list button:hover {background:var(--tb-wash)}
+.tb-v-pin {font-weight:650}
+.tb-v-faq .tb-faq-list {margin-top:12px}
+@media(max-width:900px){.tb-v-check{grid-template-columns:minmax(0,1fr) minmax(0,1.25fr);padding:24px;gap:20px}.tb-voltage-result{padding:18px}}
+@media(max-width:639px){.tb-header-tools:has(.tb-voltage-nav) .tb-header-tagline{display:none}.tb-header-tools:has(.tb-voltage-nav) button.tb-search span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tb-header-tools:has(.tb-voltage-nav) button.tb-search{width:40px}.tb-v-check{grid-template-columns:minmax(0,1fr);padding:20px}.tb-v-list li > button{grid-template-columns:minmax(0,1fr)}.tb-v-kpis span{font-size:14px}}

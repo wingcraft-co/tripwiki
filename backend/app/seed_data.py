@@ -19,6 +19,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "₩",
         "currency_name_ko": "원",
         "voltage": 220,
+        "frequency": 60,
         "plug_types": ["C", "F"],
     },
     {
@@ -32,6 +33,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "$",
         "currency_name_ko": "달러",
         "voltage": 120,
+        "frequency": 60,
         "plug_types": ["A", "B"],
     },
     {
@@ -45,6 +47,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "$",
         "currency_name_ko": "달러",
         "voltage": 120,
+        "frequency": 60,
         "plug_types": ["A", "B"],
     },
     {
@@ -58,6 +61,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "¥",
         "currency_name_ko": "엔",
         "voltage": 100,
+        "frequency": 50,
         "plug_types": ["A", "B"],
     },
     {
@@ -71,6 +75,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "£",
         "currency_name_ko": "파운드",
         "voltage": 230,
+        "frequency": 50,
         "plug_types": ["G"],
     },
     {
@@ -84,6 +89,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "€",
         "currency_name_ko": "유로",
         "voltage": 230,
+        "frequency": 50,
         "plug_types": ["C", "F"],
     },
     {
@@ -97,6 +103,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "A$",
         "currency_name_ko": "호주 달러",
         "voltage": 230,
+        "frequency": 50,
         "plug_types": ["I"],
     },
     {
@@ -110,6 +117,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "C$",
         "currency_name_ko": "캐나다 달러",
         "voltage": 120,
+        "frequency": 60,
         "plug_types": ["A", "B"],
     },
     {
@@ -123,6 +131,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "S$",
         "currency_name_ko": "싱가포르 달러",
         "voltage": 230,
+        "frequency": 50,
         "plug_types": ["G"],
     },
     {
@@ -136,6 +145,7 @@ ORIGIN_COUNTRIES: list[dict[str, Any]] = [
         "currency_symbol": "NT$",
         "currency_name_ko": "대만 달러",
         "voltage": 110,
+        "frequency": 60,
         "plug_types": ["A", "B"],
     },
 ]

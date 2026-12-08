@@ -33,11 +33,15 @@ def advisory_view(code, feeds, configured):
                 mofa_feed=normal, mofa_special_feed=special)
 
 
+def nominal_power(label):
+    match = re.fullmatch(r'(\d+)V\s*/\s*(\d+)Hz', label)
+    return (int(match[1]), int(match[2])) if match else (None, None)
+
+
 def power_view(origin, dest):
     src, dst = set(origin['plug_types']), set(dest['plug_types'])
     pin = 'compatible' if src == dst else 'partial' if src & dst else 'adapter_needed'
-    match = re.fullmatch(r'(\d+)V\s*/\s*(\d+)Hz', dest['voltage'])
-    voltage = int(match[1]) if match else None
+    voltage, _ = nominal_power(dest['voltage'])
     if voltage == origin['voltage']:
         fit = 'compatible'  # Nominal voltage only; device frequency/rating is not known.
     elif voltage and (voltage < 160) != (origin['voltage'] < 160):

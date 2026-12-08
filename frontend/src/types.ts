@@ -287,6 +287,61 @@ export interface PageMeta {
   schema: Record<string, unknown>;
 }
 
+export interface VoltageOriginInfo {
+  code: string;
+  country_code: string;
+  country_name_ko: string;
+  flag: string;
+  voltage: number;
+  frequency: number;
+  plug_types: string[];
+}
+export interface VoltageToolSummary {
+  total_cities: number;
+  total_countries: number;
+  adapter_needed_count: number;
+  partial_count: number;
+  compatible_count: number;
+  voltage_mismatch_count: number;
+}
+export interface VoltageToolItem {
+  dest_id: string;
+  city_ko: string;
+  city_en: string;
+  country_ko: string;
+  country_code: string;
+  flag: string;
+  region: string;
+  popular: boolean;
+  city_url: string;
+  voltage: string;
+  voltage_num: number | null;
+  frequency_hz: number | null;
+  plug_types: string[];
+  plug_note: string;
+  pin_fit: 'compatible' | 'partial' | 'adapter_needed';
+  electrical_fit: 'compatible' | 'voltage_mismatch' | 'check_label';
+  plug_compatible: boolean;
+}
+export interface VoltageAdapterItem {
+  id: string;
+  name: string;
+  reason: string;
+  tag_label: string;
+  price_hint: string;
+  url: string;
+}
+export interface VoltageToolResponse {
+  page_meta: PageMeta;
+  origin: VoltageOriginInfo;
+  origins: VoltageOriginInfo[];
+  summary: VoltageToolSummary;
+  items: VoltageToolItem[];
+  adapter_item: VoltageAdapterItem | null;
+  coupang_disclosure: string;
+  faqs: { question: string; answer: string }[];
+}
+
 export interface PolicyContent {
   heading: string;
   sections: { heading: string; text: string; links: [string, string][] }[];
