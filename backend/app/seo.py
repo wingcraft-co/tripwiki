@@ -109,6 +109,31 @@ def home_meta() -> dict:
     )
 
 
+def flights_meta(routes=None) -> dict:
+    name = "지금 싼 해외 항공권 순위"
+    if routes is None:
+        routes = [{"city_ko": d["city_name_ko"], "city_url": city_path(d)}
+                  for d in sorted(DESTINATIONS, key=lambda d: d["city_name_ko"]) if d["id"] != "kr-seoul"]
+    count = len(routes)
+
+    def schema(base, url):
+        return [
+            {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": "ko",
+             "mainEntity": {"@id": url + "#routes"}},
+            {"@type": "ItemList", "@id": url + "#routes", "numberOfItems": count,
+             "itemListElement": [{"@type": "ListItem", "position": i, "name": r["city_ko"],
+                                  "url": base + r["city_url"]} for i, r in enumerate(routes, 1)]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": name, "item": url}]},
+        ]
+
+    return page_meta(f"{name} | {count}개 도시 직항 왕복 시세 비교 — {SITE_NAME}",
+                     f"서울 출발 해외 {count}개 도시의 직항 우선 왕복 시세를 노선별 평소 가격과 비교하세요. "
+                     "최근 수집한 가격의 차이, 관측일, 직항·경유 여부를 확인할 수 있습니다.",
+                     "/flights", schema)
+
+
 def city_meta(dest: dict) -> dict:
     city = dest["city_name_ko"]
     def schema(base, url):
@@ -150,7 +175,44 @@ def city_index(destinations) -> str:
 
 def home_body() -> str:
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
+                         f'<p>{link("서울 출발 해외 항공권 시세 순위", "/flights")}</p>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
+
+
+def flights_body(ranking: dict) -> str:
+    s = ranking["summary"]
+    schedule = escape(ranking["freshness"]["schedule_label"])
+    observed = escape(ranking["observed_date"] or "아직 없음")
+    rows = []
+    for route in ranking["routes"]:
+        price = route["price"]
+        details = "캐시된 시세 없음" if price["state"] == "unavailable" else "시세 API 미설정"
+        if price["state"] == "available":
+            direct = {True: "직항", False: "경유", None: "직항 여부 미확인"}[price.get("is_direct")]
+            diff = price.get("diff_pct")
+            comparison = f"평균 대비 {diff:+}%" if diff is not None else "평균 대비 차이 미확인"
+            day = escape(price["observed_date"])
+            stale = " · 이전 캐시" if price["is_stale"] else ""
+            details = (f'약 {route["display_today_price"]:,}원 · {comparison} · {direct} · '
+                       f'<time datetime="{day}">{day}</time> 관측{stale}')
+        links = [("Google 항공편", route["google_flights_url"])]
+        if price.get("affiliate_url"):
+            links.append(("Aviasales에서 확인 (제휴)", price["affiliate_url"]))
+        outbound = " · ".join(f'<a href="{escape(url)}" rel="sponsored noopener noreferrer">{label}</a>'
+                              for label, url in links)
+        rows.append(f'<li>{link(route["city_ko"], route["city_url"])} ({escape(route["airport_label"])})'
+                    f' — {details}. {outbound}</li>')
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link("홈", "/")} / 항공권 순위</nav>
+        <h1>지금 싼 해외 항공권 순위</h1>
+        <p>서울 출발 왕복 시세를 노선별 평균 대비 저렴한 순으로 정렬합니다. 시세가 없는 도시는 마지막에 표시합니다.
+        {schedule} 수집 기준이며 실시간 예약 가격이 아닙니다. 최근 관측일: {observed}.</p>
+        <section><h2>시세 요약</h2><p>전체 {s['total_routes']}개 노선 중 시세 확인 {s['available_count']}개,
+        저렴 {s['cheap_count']}개 · 평균 수준 {s['normal_count']}개 · 높음 {s['high_count']}개.
+        직항 표본 {s['direct_count']}개 · 시세 미확인 {s['unavailable_count']}개.</p></section>
+        <section><h2>도시별 항공권 시세</h2><p>{escape(ranking['travel_brands_disclosure'])}</p>
+        <ol id="routes">{''.join(rows)}</ol></section>
+    ''')
 
 
 def city_body(
@@ -324,7 +386,7 @@ def render_html(static_dir: Path, meta: dict, body: str) -> str:
 def sitemap_xml() -> bytes:
     base = public_base_url()
     tree = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    urls = [("/", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
+    urls = [("/", None), ("/flights", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
             *((f"/{slug}", None) for slug in POLICIES)]
     for path, updated in urls:
         element = SubElement(tree, "url")
@@ -343,5 +405,6 @@ def llms_text() -> str:
         f"# {SITE_NAME}", "", "> 출발지와 여행지의 시차, 날씨, 전압, 입국, 안전 정보를 비교하는 한국어 여행 준비 서비스.",
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
-        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)", *policies, "", "## 도시별 브리핑", "", *cities, "",
+        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
+        f"- [서울 출발 해외 항공권 시세 순위]({base}/flights): 직항 우선 왕복 시세와 평균 대비 가격 비교.", *policies, "", "## 도시별 브리핑", "", *cities, "",
     ])
