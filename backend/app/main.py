@@ -28,7 +28,7 @@ from .holiday_supplements import merged_feed, source_note
 from .holidays import city_holidays
 from .city_guides import CITY_GUIDES
 from .rate_limit import CooldownTracker, SlidingWindowRateLimiter
-from .reliability import advisory_view, power_view
+from .reliability import advisory_view, nominal_power, power_view
 from .seed_data import DESTINATION_MAP, DESTINATIONS, ORIGIN_COUNTRIES, ORIGIN_MAP
 from .sync_service import (
     is_db_stale,
@@ -825,6 +825,83 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
         **base,
         "price": price,
     }
+
+
+def _voltage_origin(origin: dict) -> dict:
+    return {
+        "code": origin["code"], "country_code": origin["code"].split("-")[0],
+        "country_name_ko": origin["name_ko"], "flag": origin["flag"], "voltage": origin["voltage"],
+        "frequency": origin["frequency"], "plug_types": origin["plug_types"],
+    }
+
+
+def _voltage_payload(origin: dict) -> dict:
+    selected = _voltage_origin(origin)
+    items = []
+    for dest in DESTINATIONS:
+        if dest["country_code"] == selected["country_code"]:
+            continue
+        power = power_view(origin, dest)
+        volts, hz = nominal_power(dest["voltage"])
+        items.append({
+            "dest_id": dest["id"], "city_url": seo.city_path(dest), "city_ko": dest["city_name_ko"],
+            "city_en": dest["city_name_en"], "country_ko": dest["country_name_ko"],
+            "country_code": dest["country_code"], "region": dest["region"], "flag": dest["flag"],
+            "popular": dest["popular"], "voltage": dest["voltage"], "voltage_num": volts,
+            "frequency_hz": hz, "plug_types": dest["plug_types"], "plug_note": dest["plug_note"],
+            **power, "plug_compatible": power["pin_fit"] == "compatible",
+        })
+    priority = {"adapter_needed": 0, "partial": 1, "compatible": 2}
+    items.sort(key=lambda i: (not i["popular"], priority[i["pin_fit"]], i["country_ko"], i["city_ko"]))
+    config = load_affiliates_config()
+    fields = ("id", "name", "reason", "tag_label", "price_hint", "url")
+    adapter = next(({k: item.get(k, "") for k in fields} for item in config.get("gear_items", [])
+                    if item.get("id") == "multi-adapter" and isinstance(item.get("url"), str)
+                    and item["url"].startswith("https://")), None)
+    return {
+        "page_meta": seo.voltage_tool_meta(), "origin": selected,
+        "origins": [_voltage_origin(o) for o in ORIGIN_COUNTRIES],
+        "summary": {
+            "total_cities": len(items), "total_countries": len({i["country_code"] for i in items}),
+            **{fit + "_count": sum(i["pin_fit"] == fit for i in items) for fit in priority},
+            "voltage_mismatch_count": sum(i["electrical_fit"] == "voltage_mismatch" for i in items),
+        },
+        "items": items, "adapter_item": adapter, "faqs": seo.VOLTAGE_FAQS,
+        "coupang_disclosure": config.get("coupang_disclosure") or
+            "이 글에는 쿠팡 파트너스 제휴 링크가 있으며, 구매 시 일정액의 수수료를 제공받습니다.",
+    }
+
+
+def _cached_voltage_tool(from_code: str) -> tuple[dict, str]:
+    # The existing origin selector calls US East 'US'; accept US-E as an alias.
+    origin = ORIGIN_MAP.get("US" if from_code == "US-E" else from_code, ORIGIN_MAP["KR"])
+    key = _cache_key("voltage_tool", origin["code"])
+    payload = _cache_get(key)
+    if payload is not None:
+        return payload, "HIT"
+    payload = _voltage_payload(origin)
+    _cache_set(key, payload)
+    return payload, "MISS"
+
+
+@app.get("/api/tools/voltage")
+def voltage_tool(response: Response, from_code: str = Query("KR", alias="from")) -> dict:
+    payload, status = _cached_voltage_tool(from_code)
+    response.headers["X-TripWiki-Cache"] = status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    return payload
+
+
+@app.api_route("/tools/voltage/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_voltage_tool(request: Request) -> RedirectResponse:
+    query = "?" + request.url.query if request.url.query else ""
+    return RedirectResponse("/tools/voltage" + query, status_code=301)
+
+
+@app.api_route("/tools/voltage", methods=["GET", "HEAD"], include_in_schema=False)
+def voltage_tool_document(from_code: str = Query("KR", alias="from")) -> HTMLResponse:
+    payload, _ = _cached_voltage_tool(from_code)
+    return HTMLResponse(seo.render_html(STATIC_DIR, payload["page_meta"], seo.voltage_tool_body(payload)))
 
 
 @app.get("/api/policies/{slug}")

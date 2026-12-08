@@ -14,8 +14,9 @@ import { CountryPicksStrip, CoupangBottomBanner, TravelBrandsStrip, TravelPartne
 import { ReservedAd } from "./components/ReservedAd";
 import { BrandMark } from "./components/BrandMark";
 import { BRAND_DOMAIN, BRAND_TAGLINE } from "./config/brand";
+import { VoltageToolPage } from "./components/VoltageToolPage";
 import { PolicyPage } from "./components/PolicyPage";
-import { applyPageMeta, cityAt, cityHref, followLocalLink, isPolicyPath, POLICY_LINKS, type FollowLink } from "./utils/routes";
+import { applyPageMeta, cityAt, cityHref, followLocalLink, isVoltageToolPath, isPolicyPath, POLICY_LINKS, type FollowLink } from "./utils/routes";
 import { formatSyncTimeKst } from "./utils/time";
 import { initAnalytics, trackEvent } from "./utils/analytics";
 
@@ -64,7 +65,9 @@ export default function App() {
   const [refreshFeedback, setRefreshFeedback] = useState<Partial<Record<"weather" | "fx", RefreshFeedback>>>({});
 
   const policyPath = isPolicyPath(pathname) ? pathname : null;
-  const isBriefing = !policyPath;
+  const isVoltageTool = isVoltageToolPath(pathname);
+  const isBriefing = !policyPath && !isVoltageTool;
+  const needsBootstrap = isBriefing || isVoltageTool; // Analytics configuration also applies to direct tool visits.
   const explicitCity = cityAt(pathname);
   const requestedOrigin = queryOrigin ?? savedOrigin;
   const originCode = bootstrap?.origins.some((o) => o.code === requestedOrigin) ? requestedOrigin : "KR";
@@ -80,7 +83,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isBriefing || bootstrap) return;
+    if (!needsBootstrap || bootstrap) return;
     const controller = new AbortController();
     setBootstrapError(null);
     async function load() {
@@ -97,7 +100,7 @@ export default function App() {
     }
     void load();
     return () => controller.abort();
-  }, [isBriefing, bootstrap, attempt]);
+  }, [needsBootstrap, bootstrap, attempt]);
 
   useEffect(() => {
     if (!canLoadTrip) return;
@@ -159,7 +162,7 @@ export default function App() {
     if (pathname === path) return;
     setSafetyOverride(null);
     const next = new URL(path, window.location.origin);
-    if (queryOrigin && id) next.searchParams.set("from", originCode);
+    if (queryOrigin && (id || isVoltageToolPath(path))) next.searchParams.set("from", requestedOrigin);
     window.history.pushState(null, "", next);
     setRoute(next);
     if (keepSection) setFocusRequest("entry");
@@ -171,12 +174,12 @@ export default function App() {
   const onNavigate: FollowLink = (event) => followLocalLink(event, path => navigate(path));
   const [focusRequest, setFocusRequest] = useState<"title" | "entry" | "safety" | null>(null);
   useEffect(() => {
-    if (!focusRequest || (!policyPath && !currentBriefing)) return;
+    if (!focusRequest || (isBriefing && !currentBriefing)) return;
     const target = document.querySelector<HTMLElement>(focusRequest === "entry" ? "#entry select" : focusRequest === "safety" ? "#safety" : "main h1");
     target?.focus();
     if (focusRequest === "safety") target?.scrollIntoView({block: "start"});
     setFocusRequest(null);
-  }, [policyPath, currentBriefing, focusRequest]);
+  }, [isBriefing, currentBriefing, focusRequest]);
 
   useEffect(() => {
     setRefreshingScope(null);
@@ -283,7 +286,7 @@ export default function App() {
     </section>,
     holidays: <LocalHolidays trip={currentBriefing} />,
     safety: <SafetyBrief trip={currentBriefing} />,
-    living: <LocalEssentials trip={currentBriefing} />,
+    living: <LocalEssentials trip={currentBriefing} onFollowLink={onNavigate} />,
     packing: <PackingSection key={`${destId}/${originCode}`} destination={currentBriefing.destination} pinFit={currentBriefing.pin_fit}
       electricalFit={currentBriefing.electrical_fit} weather={currentBriefing.weather} gear={currentBriefing.recommended_gear}
       partners={currentBriefing.travel_partners} disclosure={currentBriefing.coupang_disclosure} />,
@@ -293,10 +296,10 @@ export default function App() {
 
   return <div className="tb-book">
     <HeaderSelector destinations={isBriefing ? bootstrap?.destinations ?? [] : []}
-      isBriefing={isBriefing}
+      isBriefing={isBriefing} isVoltageTool={isVoltageTool}
       onConfigure={() => setEditing(true)}
       selectedDest={destId} favorites={favorites} onNavigate={onNavigate} onToggleFavorite={handleToggleFavorite} />
-    {policyPath ? <PolicyPage key={policyPath} path={policyPath} onNavigate={onNavigate} /> : <main className="tb-wrap" id="tb-main">
+    {isVoltageTool ? <VoltageToolPage originCode={requestedOrigin} onOrigin={handleSelectOrigin} onFollowLink={onNavigate} /> : policyPath ? <PolicyPage key={policyPath} path={policyPath} onNavigate={onNavigate} /> : <main className="tb-wrap" id="tb-main">
       {error && <div className="tb-soft tb-load" role="alert"><p>{error}</p><button type="button" className="tb-action" onClick={() => setAttempt(count => count + 1)}>다시 시도</button></div>}
       {!currentBriefing && !error && <div className="tb-skeleton-page" role="status" aria-label="여행 브리핑을 불러오는 중입니다">
         <div className="tb-skeleton-cover"><span className="tb-skel-bar tb-skel-kicker" /><span className="tb-skel-bar tb-skel-h1" /><span className="tb-skel-bar tb-skel-meta" /></div>
