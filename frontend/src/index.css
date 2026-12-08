@@ -459,3 +459,60 @@ body:has(.tb-layout-editor[open],.tb-directory[open]) {overflow:hidden}
 .tb-refresh-note[data-status=refreshed] {color:var(--tb-free)}
 .tb-refresh-note[data-status=rate_limited],.tb-refresh-note[data-status=fallback_cache],.tb-refresh-note[data-status=network_fallback] {color:var(--tb-visa)}
 .tb-flight-freshness {margin:10px 0 0}
+
+/* Flight ranking: one reading order, from destination to fare to action. */
+.tb-hub-nav {white-space:nowrap;font-weight:650}
+.tb-hub-nav[aria-current=page] {color:var(--tb-brand);background:var(--tb-wash)}
+.tb-hub-all {display:inline-block;margin-top:16px;font:var(--tb-label);font-weight:600}
+.tb-ranking {padding-top:clamp(28px,4vw,60px)}
+.tb-ranking header .tb-intro {margin:8px 0 0;color:var(--tb-body)}
+.tb-rank-kpis,.tb-rank-options,.tb-rank-actions {display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;font:var(--tb-label)}
+.tb-rank-kpis {margin:22px 0 32px}
+.tb-rank-kpis > span {padding:7px 12px;background:var(--tb-wash);border-radius:999px}
+.tb-rank-kpis > span:first-child strong {color:var(--tb-free)}
+.tb-rank-controls {padding-block:12px;border-block:var(--tb-rule);margin-bottom:24px}
+.tb-rank-regions {display:flex;gap:6px;overflow-x:auto;padding:5px;scrollbar-width:thin}
+.tb-rank-regions button {flex:none;min-height:40px;padding:6px 14px;border-radius:999px;background:var(--tb-wash);font:var(--tb-label)}
+.tb-rank-regions button[aria-pressed=true] {background:var(--tb-ink);color:white}
+.tb-rank-regions button span {font-variant-numeric:tabular-nums}
+.tb-rank-options {justify-content:flex-end;margin-top:10px;gap:8px 20px}
+.tb-rank-options label {display:flex;align-items:center;gap:7px;min-height:40px}
+.tb-rank-options select {padding:7px;border:var(--tb-rule);border-radius:8px;color:var(--tb-ink);background:var(--tb-paper)}
+.tb-rank-options input {width:17px;height:17px}
+.tb-rank-list {margin-top:12px;display:grid;gap:12px}
+.tb-rank-row {display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr) auto;align-items:center;gap:18px;padding:24px 28px;border-radius:var(--tb-card);background:var(--tb-wash)}
+.tb-rank-dest {display:flex;align-items:center;gap:18px;min-width:0}
+.tb-rank-number {font:600 20px/1.3 var(--tb-mono);color:var(--tb-muted)}
+.tb-rank-row:first-child .tb-rank-number {color:var(--tb-brand)}
+.tb-rank-country,.tb-rank-meta {display:flex;flex-wrap:wrap;align-items:center;gap:6px;font:var(--tb-label)}
+.tb-rank-dest h3 {font:var(--tb-sub);line-height:1.4;color:var(--tb-ink)}
+.tb-rank-meta b {padding:1px 7px;background:white;border-radius:6px}
+.tb-rank-fare strong {display:block;margin-top:4px;font:var(--tb-judgment);font-variant-numeric:tabular-nums}
+.tb-rank-compare {--marker:var(--tb-muted);font:var(--tb-label)}
+.tb-rank-compare[data-status=low] {--marker:var(--tb-free)}
+.tb-rank-compare[data-status=high] {--marker:var(--tb-visa)}
+.tb-rank-compare strong {color:var(--marker)}
+.tb-rank-gauge {position:relative;width:min(160px,100%);height:5px;margin:9px 0;background:#d5dae0;border-radius:6px}
+.tb-rank-gauge i {position:absolute;top:50%;transform:translate(-50%,-50%);width:11px;height:11px;border:2px solid white;border-radius:50%;background:var(--marker)}
+.tb-rank-actions {justify-content:flex-end}
+.tb-rank-actions .tb-flight-btn {flex:none}
+.tb-rank-missing,.tb-rank-notes {margin-top:40px}
+.tb-rank-missing li,.tb-rank-missing li > div {display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.tb-rank-missing li {justify-content:space-between;padding:15px 0;border-bottom:var(--tb-rule)}
+.tb-rank-missing .tb-rank-actions {gap:16px}
+.tb-rank-notes {background:var(--tb-wash);padding:24px;border-radius:var(--tb-card)}
+.tb-rank-notes p {max-width:var(--tb-measure);margin-top:8px;font:var(--tb-label)}
+.tb-rank-empty,.tb-rank-loading,.tb-ranking > .tb-load {margin-block:24px}
+@media(max-width:1199px){
+  .tb-rank-row {grid-template-columns:repeat(2,minmax(0,1fr))}
+  .tb-rank-actions {justify-content:flex-start}
+}
+@media(max-width:639px){
+  .tb-header-tools:has(.tb-hub-nav) .tb-header-tagline {display:none}
+  .tb-header-tools:has(.tb-hub-nav) .tb-search[aria-haspopup] span {position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+  .tb-header-tools:has(.tb-hub-nav) .tb-search[aria-haspopup] {width:40px}
+  .tb-rank-row {grid-template-columns:minmax(0,1fr);gap:12px;padding:20px}
+  .tb-rank-dest {gap:12px;padding-bottom:12px;border-bottom:var(--tb-rule)}
+  .tb-rank-actions {gap:16px}
+  .tb-rank-options {justify-content:flex-start}
+}

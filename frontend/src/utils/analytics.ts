@@ -6,6 +6,7 @@ export type TripEventName =
   | "fx_preset_click"
   | "fx_track_click"
   | "flight_track_click"
+  | "flight_ranking_click"
   | "clock_compare_toggle"
   | "layout_save"
   | "checklist_toggle"

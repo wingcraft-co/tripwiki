@@ -22,8 +22,8 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 from . import db, seo
-from .airports import DEST_AIRPORTS, flight_search
-from .flight_prices import build_flight_price_view
+from .airports import DEST_AIRPORTS, ORIGIN_AIRPORTS, flight_search
+from .flight_prices import build_flight_price_view, round_display_fare
 from .holiday_supplements import merged_feed, source_note
 from .holidays import city_holidays
 from .city_guides import CITY_GUIDES
@@ -326,7 +326,7 @@ async def bootstrap(response: Response) -> dict[str, Any]:
         "sync": {
             "latest": latest,
             "next_run_at": job.next_run_time.isoformat() if job and job.next_run_time else None,
-            "schedule_label": f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)",
+            "schedule_label": _schedule_label(),
             "cache_mode": "morning_cache",
         },
         "ads": {
@@ -341,6 +341,46 @@ async def bootstrap(response: Response) -> dict[str, Any]:
     _cache_set(cache_key, payload)
     response.headers["X-TripWiki-Cache"] = "MISS"
     return payload
+
+
+def _schedule_label() -> str:
+    return f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)"
+
+
+def _flight_freshness(flight_price: dict[str, Any] | None) -> dict[str, Any]:
+    if flight_price and flight_price.get("state") == "available":
+        obs_date = flight_price.get("observed_date")
+        fp_stale = bool(flight_price.get("is_stale"))
+        fp_fetched = flight_price.get("fetched_at")
+        fp_kst = _format_kst(fp_fetched)
+        if fp_stale:
+            fp_label = f"이전 시세 캐시 ({obs_date} 기준)"
+            fp_source = "stale_cache"
+        else:
+            fp_label = f"{fp_kst} 기준" if fp_kst else f"{obs_date} 기준"
+            fp_source = "daily_cache"
+        return {
+            "fetched_at": fp_fetched,
+            "observed_date": obs_date,
+            "is_stale": fp_stale,
+            "source": fp_source,
+            "label": fp_label,
+        }
+    if flight_price and flight_price.get("state") == "not_configured":
+        return {
+            "fetched_at": None,
+            "observed_date": None,
+            "is_stale": False,
+            "source": "not_configured",
+            "label": "시세 API 미설정",
+        }
+    return {
+        "fetched_at": None,
+        "observed_date": None,
+        "is_stale": False,
+        "source": "unavailable",
+        "label": "캐시된 노선 시세 없음" if flight_price else "동일 도시",
+    }
 
 
 def _build_freshness(
@@ -374,42 +414,6 @@ def _build_freshness(
         static_label=holiday_static,
     )
 
-    flight_price = (flight_data or {}).get("price") if flight_data else None
-    if flight_price and flight_price.get("state") == "available":
-        obs_date = flight_price.get("observed_date")
-        fp_stale = bool(flight_price.get("is_stale"))
-        fp_fetched = flight_price.get("fetched_at")
-        fp_kst = _format_kst(fp_fetched)
-        if fp_stale:
-            fp_label = f"이전 시세 캐시 ({obs_date} 기준)"
-            fp_source = "stale_cache"
-        else:
-            fp_label = f"{fp_kst} 기준" if fp_kst else f"{obs_date} 기준"
-            fp_source = "daily_cache"
-        flight_meta = {
-            "fetched_at": fp_fetched,
-            "observed_date": obs_date,
-            "is_stale": fp_stale,
-            "source": fp_source,
-            "label": fp_label,
-        }
-    elif flight_price and flight_price.get("state") == "not_configured":
-        flight_meta = {
-            "fetched_at": None,
-            "observed_date": None,
-            "is_stale": False,
-            "source": "not_configured",
-            "label": "시세 API 미설정",
-        }
-    else:
-        flight_meta = {
-            "fetched_at": None,
-            "observed_date": None,
-            "is_stale": False,
-            "source": "unavailable",
-            "label": "캐시된 노선 시세 없음" if flight_data else "동일 도시",
-        }
-
     mofa_feed = advisory.get("mofa_feed") or {}
     mofa_last_good = mofa_feed.get("last_good_at")
     safety_review = dest.get("safety_review")
@@ -430,13 +434,13 @@ def _build_freshness(
 
     return {
         "mode": "morning_cache",
-        "schedule_label": f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)",
+        "schedule_label": _schedule_label(),
         "last_sync_at": latest_sync.get("finished_at") if latest_sync else None,
         "items": {
             "weather": weather_meta,
             "fx": fx_meta,
             "holidays": holiday_meta,
-            "flight_price": flight_meta,
+            "flight_price": _flight_freshness(flight_data["price"] if flight_data else None),
             "advisory": advisory_meta,
         },
         "realtime_policy": {
@@ -738,7 +742,7 @@ async def sync_status() -> dict[str, Any]:
         "latest": db.get_latest_sync_log(),
         "recent": db.get_recent_sync_logs(7),
         "next_run_at": job.next_run_time.isoformat() if job and job.next_run_time else None,
-        "schedule_label": f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)",
+        "schedule_label": _schedule_label(),
     }
 
 
@@ -825,6 +829,96 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
         **base,
         "price": price,
     }
+
+
+def _ranking_sort_key(route: dict) -> tuple:
+    price = route["price"]
+    if price["state"] != "available":
+        return (1, route["city_ko"])
+    diff = price.get("diff_pct")
+    return (0, diff if diff is not None else 9999, price.get("today_price") or 10**9, route["city_ko"])
+
+
+def _display_krw(value: Any) -> int | None:
+    return round_display_fare(value, "KRW") if isinstance(value, (int, float)) else None
+
+
+def _assemble_flights_ranking() -> dict:
+    origin = ORIGIN_MAP["KR"]
+    routes = []
+    for dest in DESTINATIONS:
+        if dest["id"] == "kr-seoul":
+            continue
+        flight = current_flight_search(dest, origin)
+        if flight is None:
+            raise ValueError(f"Missing flight mapping for {dest['id']}")
+        price = flight["price"]
+        routes.append({
+            "dest_id": dest["id"], "city_ko": dest["city_name_ko"], "city_en": dest["city_name_en"],
+            "country_ko": dest["country_name_ko"], "country_code": dest["country_code"],
+            "flag": dest["flag"], "region": dest["region"], "city_url": seo.city_path(dest),
+            "flight_hours_from_kr": dest["flight_hours_from_kr"],
+            "airport_code": flight["destination"]["code"], "airport_label": flight["destination"]["label"],
+            "google_flights_url": flight["google_flights_url"], "price": price,
+            "display_today_price": _display_krw(price.get("today_price")),
+            "display_typical_price": _display_krw(price.get("typical_price")),
+        })
+    routes.sort(key=_ranking_sort_key)
+    available = [r["price"] for r in routes if r["price"]["state"] == "available"]
+    # Hub timestamp describes the newest observation, not the age of every route.
+    newest = max(available, key=lambda p: (p.get("observed_date") or "", p.get("fetched_at") or ""), default=None)
+    flight_meta = _flight_freshness(newest or routes[0]["price"])
+    last_sync_at = (db.get_latest_sync_log() or {}).get("finished_at")
+    return {
+        "page_meta": seo.flights_meta(routes),
+        "origin": {**ORIGIN_AIRPORTS["KR"], "currency": origin["currency_code"]},
+        "observed_date": flight_meta["observed_date"], "last_sync_at": last_sync_at,
+        "freshness": {
+            "mode": "morning_cache", "schedule_label": _schedule_label(), "last_sync_at": last_sync_at,
+            "label": flight_meta["label"], "is_stale": flight_meta["is_stale"],
+            "flight_price": flight_meta, "items": {"flight_price": flight_meta},
+        },
+        "summary": {
+            "total_routes": len(routes), "available_count": len(available),
+            "cheap_count": sum(p["status"] == "low" for p in available),
+            "normal_count": sum(p["status"] == "typical" for p in available),
+            "high_count": sum(p["status"] == "high" for p in available),
+            "unavailable_count": len(routes) - len(available),
+            "direct_count": sum(p["is_direct"] is True for p in available),
+        },
+        "routes": routes,
+        "travel_brands_disclosure": load_affiliates_config().get("travel_brands_disclosure")
+            or "제휴 링크를 통해 예약하면 트립위키가 수수료를 받을 수 있습니다.",
+    }
+
+
+def _cached_flights_ranking() -> tuple[dict, str]:
+    key = _cache_key("flights_ranking")
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, "HIT"
+    ranking = _assemble_flights_ranking()
+    _cache_set(key, ranking)
+    return ranking, "MISS"
+
+
+@app.get("/api/flights/ranking")
+def get_flights_ranking(response: Response) -> dict:
+    ranking, cache_status = _cached_flights_ranking()
+    response.headers["X-TripWiki-Cache"] = cache_status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    return ranking
+
+
+@app.api_route("/flights/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_flights_document() -> RedirectResponse:
+    return RedirectResponse("/flights", status_code=301)
+
+
+@app.api_route("/flights", methods=["GET", "HEAD"], include_in_schema=False)
+def flights_document() -> HTMLResponse:
+    ranking, _ = _cached_flights_ranking()
+    return HTMLResponse(seo.render_html(STATIC_DIR, ranking["page_meta"], seo.flights_body(ranking)))
 
 
 @app.get("/api/policies/{slug}")

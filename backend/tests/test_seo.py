@@ -172,8 +172,8 @@ def test_sitemap_only_canonical_200_documents(api):
     ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
     root = ET.fromstring(result.content)
     urls = {el.findtext("s:loc", namespaces=ns): el.findtext("s:lastmod", namespaces=ns) for el in root}
-    expected = {"/", *POLICIES, *(f"/city/{slug}" for slug in DESTINATION_MAP)}
-    assert len(root) == len(urls) == 45 and set(urls) == {BASE + path for path in expected}
+    expected = {"/", "/flights", *POLICIES, *(f"/city/{slug}" for slug in DESTINATION_MAP)}
+    assert len(root) == len(urls) == 46 and set(urls) == {BASE + path for path in expected}
     assert urls[BASE + "/city/tw-taipei"] == "2026-11-28"
     assert urls[BASE + "/city/jp-fukuoka"] == "2026-11-28" and urls[BASE + "/"] is None
     for url, lastmod in urls.items():

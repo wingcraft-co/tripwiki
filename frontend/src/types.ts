@@ -175,6 +175,48 @@ export interface FlightPriceInfo {
   affiliate_url?: string | null;
 }
 
+// The hub and city tracker consume the same backend price view.
+export type FlightPriceView = FlightPriceInfo;
+
+export interface FlightRankingSummary {
+  total_routes: number;
+  available_count: number;
+  cheap_count: number;
+  normal_count: number;
+  high_count: number;
+  unavailable_count: number;
+  direct_count: number;
+}
+
+export interface FlightRankingRoute {
+  dest_id: string;
+  city_ko: string;
+  city_en: string;
+  country_ko: string;
+  country_code: string;
+  flag: string;
+  region: string;
+  city_url: string;
+  flight_hours_from_kr: string;
+  airport_code: string;
+  airport_label: string;
+  google_flights_url: string;
+  price: FlightPriceView;
+  display_today_price: number | null;
+  display_typical_price: number | null;
+}
+
+export interface FlightsRankingResponse {
+  page_meta: PageMeta;
+  origin: { code: string; label: string; currency: string };
+  observed_date: string | null;
+  last_sync_at: string | null;
+  freshness: { schedule_label?: string; label?: string; last_sync_at?: string | null; is_stale?: boolean };
+  summary: FlightRankingSummary;
+  routes: FlightRankingRoute[];
+  travel_brands_disclosure: string;
+}
+
 export interface FlightSearch {
   origin: FlightEndpoint;
   destination: FlightEndpoint;
