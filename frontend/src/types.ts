@@ -387,3 +387,60 @@ export interface TripBriefingResponse {
   last_sync_at: string | null;
   freshness?: DataFreshness;
 }
+
+export type HolidayToolState = "has_events" | "confirmed_empty" | "unsupported" | "unavailable";
+export interface HolidayCityLink { id: string; city_ko: string; city_url: string }
+export interface HolidaySourceNote { url: string; label: string; verified_at: string }
+export interface HolidayToolCountry {
+  country_code: string;
+  country_ko: string;
+  country_en: string;
+  flag: string;
+  region: string;
+  popular: boolean;
+  holiday_state: HolidayToolState;
+  event_count: number;
+  long_break_count: number;
+  caveat: string | null;
+  source: HolidaySourceNote | null;
+  cities: HolidayCityLink[];
+}
+export interface HolidayToolEvent {
+  id: string;
+  country_code: string;
+  country_ko: string;
+  flag: string;
+  region: string;
+  start_date: string;
+  end_date: string;
+  month: string;
+  duration_days: number;
+  is_long_break: boolean;
+  is_tentative: boolean;
+  name_ko: string;
+  local_name: string | null;
+  name_en: string | null;
+  scope_note: string | null;
+  cities: HolidayCityLink[];
+  source_label: string | null;
+}
+export interface HolidayToolSummary {
+  total_countries: number;
+  total_cities: number;
+  covered_countries: number;
+  unsupported_countries: number;
+  unavailable_countries: number;
+  total_events: number;
+  long_break_count: number;
+  months: string[];
+}
+export interface HolidaysToolResponse {
+  page_meta: PageMeta;
+  reference_date: string;
+  last_sync_at: string | null;
+  freshness: { schedule_label?: string; label?: string; verified_at?: string };
+  summary: HolidayToolSummary;
+  countries: HolidayToolCountry[];
+  events: HolidayToolEvent[];
+  faqs: { question: string; answer: string }[];
+}

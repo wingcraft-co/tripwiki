@@ -2,7 +2,7 @@ import { useRef, useState } from "react";
 import { PanelsTopLeft, Pause, Play, Search, Star, X } from "lucide-react";
 import type { DestinationCompact } from "../types";
 import { BRAND_TAGLINE } from "../config/brand";
-import { cityHref, type FollowLink } from "../utils/routes";
+import { HOLIDAYS_TOOL_PATH, cityHref, type FollowLink } from "../utils/routes";
 import { BrandMark } from "./BrandMark";
 import { CountryFlag } from "./CountryFlag";
 
@@ -10,13 +10,14 @@ interface Props {
   destinations: DestinationCompact[];
   selectedDest: string;
   isBriefing?: boolean;
+  isHolidaysTool: boolean;
   onConfigure: () => void;
   favorites: string[];
   onNavigate: FollowLink;
   onToggleFavorite: (id: string) => void;
 }
 
-export function HeaderSelector({ destinations, selectedDest, isBriefing = true, favorites, onNavigate, onToggleFavorite, onConfigure }: Props) {
+export function HeaderSelector({ destinations, selectedDest, isBriefing = true, isHolidaysTool, favorites, onNavigate, onToggleFavorite, onConfigure }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
@@ -53,6 +54,7 @@ export function HeaderSelector({ destinations, selectedDest, isBriefing = true, 
         <div className="tb-wrap tb-header-bar">
           <BrandMark onNavigate={onNavigate} />
           <div className="tb-header-tools">
+            <a className="tb-search ht-nav" href={HOLIDAYS_TOOL_PATH} onClick={onNavigate} aria-current={isHolidaysTool ? "page" : undefined}>현지 연휴</a>
             {current ? <>
               <button type="button" className="tb-search" aria-haspopup="dialog" onClick={open}>
                 <Search size={17} aria-hidden="true" />

@@ -2,6 +2,7 @@ import { useState } from "react";
 import type { FreshnessItem, PublicHoliday, RefreshFeedback, TripBriefingResponse } from "../types";
 import { formatShortWeekday, getAqiMeta, getOutfitTip, getWeatherMeta } from "../utils/time";
 import { WeatherIcon } from "./WeatherIcon";
+import { HOLIDAYS_TOOL_PATH, type FollowLink } from "../utils/routes";
 import { trackEvent } from "../utils/analytics";
 
 function FreshnessFooter({
@@ -201,7 +202,7 @@ function HolidayName({ day }: {day: PublicHoliday}) {
   return <span className="tb-holiday-name">{primary}{original && <small className="tb-holiday-original">{original}</small>}</span>;
 }
 
-export function LocalHolidays({ trip }: {trip: TripBriefingResponse}) {
+export function LocalHolidays({ trip, onFollowLink }: {trip: TripBriefingResponse; onFollowLink: FollowLink}) {
   const { destination, holidays_state: state, holidays } = trip;
   const today = localDate(destination.timezone);
   const upcoming = holidays.filter(day => day.date >= today).sort((a,b) => a.date.localeCompare(b.date));
@@ -224,5 +225,6 @@ export function LocalHolidays({ trip }: {trip: TripBriefingResponse}) {
       <a className="tb-link" href={trip.holidays_source.url} target="_blank" rel="noopener noreferrer">{trip.holidays_source.label}</a> (검수 {trip.holidays_source.verified_at})
     </p>}
     <FreshnessFooter item={trip.freshness?.items.holidays} />
+    <a className="tb-link ht-hub-link" href={HOLIDAYS_TOOL_PATH} onClick={onFollowLink}>24개국 해외 현지 연휴 캘린더 전체 보기 →</a>
   </section>;
 }

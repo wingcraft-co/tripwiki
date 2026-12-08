@@ -1,6 +1,8 @@
 /** Client analytics: GA4 + Microsoft Clarity (loaded only when the server provides IDs), zero PII. */
 
 export type TripEventName =
+  | "holidays_tool_check"
+  | "holidays_tool_city_click"
   | "city_view"
   | "origin_change"
   | "fx_preset_click"

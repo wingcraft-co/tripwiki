@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from .city_guides import CITY_GUIDES
+from .holidays import HOLIDAY_FAQS
 from .flight_prices import round_display_fare
 from .reliability import power_view
 from .seed_data import DESTINATIONS
@@ -109,6 +110,26 @@ def home_meta() -> dict:
     )
 
 
+HOLIDAYS_PATH = '/tools/holidays'
+HOLIDAYS_NAME = '해외여행 현지 주요 연휴 캘린더'
+
+
+def holidays_tool_meta() -> dict:
+    def schema(base, url):
+        return [
+            {'@type': 'WebPage', 'name': HOLIDAYS_NAME, 'url': url, 'inLanguage': 'ko'},
+            {'@type': 'FAQPage', '@id': url + '#faq', 'mainEntity': [
+                {'@type': 'Question', 'name': qa['question'], 'acceptedAnswer': {
+                    '@type': 'Answer', 'text': qa['answer']}} for qa in HOLIDAY_FAQS]},
+            {'@type': 'BreadcrumbList', 'itemListElement': [
+                {'@type': 'ListItem', 'position': 1, 'name': '홈', 'item': base + '/'},
+                {'@type': 'ListItem', 'position': 2, 'name': HOLIDAYS_NAME, 'item': url}]},
+        ]
+    return page_meta(f'{HOLIDAYS_NAME} | 24개국 춘절·뗏·송끄란·골든위크 총정리 — {SITE_NAME}',
+                     '여행 일정과 겹치는 현지 연휴를 월별로 확인하세요. 24개 국가·지역의 도시별 적용 범위, 3일 이상 이어지는 휴일, 예정일과 공식 보강 출처를 안내합니다.',
+                     HOLIDAYS_PATH, schema)
+
+
 def city_meta(dest: dict) -> dict:
     city = dest["city_name_ko"]
     def schema(base, url):
@@ -150,7 +171,42 @@ def city_index(destinations) -> str:
 
 def home_body() -> str:
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
+                         f'<p>{link(HOLIDAYS_NAME, HOLIDAYS_PATH)}</p>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
+
+
+def holidays_tool_body(payload: dict) -> str:
+    monthly = {}
+    long_breaks = []
+    for e in payload['events']:
+        dates = e['start_date'] if e['duration_days'] == 1 else f"{e['start_date']} ~ {e['end_date']} ({e['duration_days']}일)"
+        scope = ' / ' + escape(e['scope_note']) if e['scope_note'] else ''
+        tentative = ' (날짜 변동 가능)' if e['is_tentative'] else ''
+        row = f"<li>{dates}: {escape(e['country_ko'])} — {escape(e['name_ko'])}{scope}{tentative}</li>"
+        monthly.setdefault(e['month'], []).append(row)
+        if e['is_long_break']:
+            long_breaks.append(row)
+    by_month = ''.join(f'<section><h3>{escape(m)}</h3><ul>{"".join(rows)}</ul></section>' for m, rows in monthly.items())
+    states = {'has_events': '일정 수록', 'confirmed_empty': '조회 범위 내 해당 일정 없음',
+              'unsupported': '미지원', 'unavailable': '수집 자료 없음'}
+    countries = []
+    for c in payload['countries']:
+        cities = ', '.join(link(city['city_ko'], city['city_url']) for city in c['cities'])
+        src = c['source']
+        source = f"<p>{link(src['label'], src['url'])} (검수 {escape(src['verified_at'])})</p>" if src else ''
+        caveat = f"<p>{escape(c['caveat'])}</p>" if c['caveat'] else ''
+        countries.append(f"<li>{escape(c['country_ko'])}: {states[c['holiday_state']]} — {cities}{caveat}{source}</li>")
+    faqs = ''.join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload['faqs'])
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link('홈', '/')} / 연휴 캘린더</nav><h1>{HOLIDAYS_NAME}</h1>
+        <p>{escape(payload['reference_date'])} (한국 시간)부터 다음 해 말까지의 수록 일정입니다.
+        현지 날짜로 여행 기간과 비교하세요. 미지원 또는 미수집은 휴일이 없다는 뜻이 아닙니다.</p>
+        <section><h2>3일 이상 이어지는 연휴</h2><ul>{''.join(long_breaks) or '<li>수록된 연휴 없음</li>'}</ul></section>
+        <section><h2>월별 현지 공휴일</h2>{by_month or '<p>수록된 일정 없음</p>'}</section>
+        <section><h2>국가별 적용 도시와 출처</h2><p>기본 자료: {link('Nager.Date', 'https://date.nager.at/')}.
+        공식 보강 자료가 있는 날짜에는 해당 자료를 우선합니다.</p><ul>{''.join(countries)}</ul></section>
+        <section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>
+    ''')
 
 
 def city_body(
@@ -324,7 +380,7 @@ def render_html(static_dir: Path, meta: dict, body: str) -> str:
 def sitemap_xml() -> bytes:
     base = public_base_url()
     tree = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    urls = [("/", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
+    urls = [("/", None), (HOLIDAYS_PATH, None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
             *((f"/{slug}", None) for slug in POLICIES)]
     for path, updated in urls:
         element = SubElement(tree, "url")
@@ -343,5 +399,6 @@ def llms_text() -> str:
         f"# {SITE_NAME}", "", "> 출발지와 여행지의 시차, 날씨, 전압, 입국, 안전 정보를 비교하는 한국어 여행 준비 서비스.",
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
-        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)", *policies, "", "## 도시별 브리핑", "", *cities, "",
+        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
+        f"- [{HOLIDAYS_NAME}]({base}{HOLIDAYS_PATH}): 월별 연휴, 도시별 적용 범위와 미보강 안내.", *policies, "", "## 도시별 브리핑", "", *cities, "",
     ])
