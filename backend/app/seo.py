@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from .city_guides import CITY_GUIDES
+from .entry_rules import ENTRY_FAQS
 from .flight_prices import round_display_fare
 from .reliability import power_view
 from .seed_data import DESTINATIONS
@@ -109,6 +110,26 @@ def home_meta() -> dict:
     )
 
 
+ENTRY_TOOL_NAME = '한국 여권 무비자·전자입국신고서 비교'
+ENTRY_TOOL_PATH = '/tools/entry'
+
+
+def entry_tool_meta() -> dict:
+    def schema(base, url):
+        return [
+            {'@type': 'WebPage', 'url': url, 'name': ENTRY_TOOL_NAME, 'inLanguage': 'ko'},
+            {'@type': 'FAQPage', '@id': url + '#faq', 'mainEntity': [
+                {'@type': 'Question', 'name': qa['question'], 'acceptedAnswer': {
+                    '@type': 'Answer', 'text': qa['answer']}} for qa in ENTRY_FAQS]},
+            {'@type': 'BreadcrumbList', 'itemListElement': [
+                {'@type': 'ListItem', 'position': 1, 'name': '홈', 'item': base + '/'},
+                {'@type': 'ListItem', 'position': 2, 'name': ENTRY_TOOL_NAME, 'item': url}]},
+        ]
+    return page_meta(f'{ENTRY_TOOL_NAME} | 24개국 TDAC·TWAC·ESTA 총정리 — {SITE_NAME}',
+                     '대한민국 일반여권 단기 관광 기준으로 24개 국가와 지역의 무비자 체류 조건, 전자신고 비용, 제출 시기와 검수일을 비교하고 공식 신청처를 확인하세요.',
+                     ENTRY_TOOL_PATH, schema)
+
+
 def city_meta(dest: dict) -> dict:
     city = dest["city_name_ko"]
     def schema(base, url):
@@ -150,7 +171,34 @@ def city_index(destinations) -> str:
 
 def home_body() -> str:
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
+                         f'<p>{link("한국 여권 무비자 및 전자입국신고서 비교", ENTRY_TOOL_PATH)}</p>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
+
+
+def entry_tool_body(payload: dict) -> str:
+    rows = []
+    for i in payload['items']:
+        cities = ', '.join(link(c['city_ko'], c['city_url']) for c in i['cities'])
+        url = i['primary_link_url']
+        official = (f'<a href="{escape(url)}" rel="noopener noreferrer">{escape(i["primary_link_label"])}</a>'
+                    if url else '공식 안내 확인 필요')
+        date = i['verified_at']
+        review = f'<time datetime="{escape(date)}">{escape(date)}</time>' if date else '미검수 (검수일 미기록)'
+        rows.append(f'''<tr><th scope="row">{escape(i['country_ko'])}</th>
+            <td>{escape(i['category_label'])}<br>{escape(i['stay_label'])}</td>
+            <td>{escape(i['system_name'])}<br>{escape(i['fee_label'])}<br>{escape(i['timing_label'])}</td>
+            <td>{escape(i['summary'])}</td><td>{official}<br>{review}</td><td>{cities}</td></tr>''')
+    faqs = ''.join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload['faqs'])
+    s = payload['summary']
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link('홈', '/')} / 입국 조건 비교</nav><h1>{ENTRY_TOOL_NAME}</h1>
+        <p>{escape(payload['scope']['notice'])}</p>
+        <table><caption>{s['total_countries']}개 국가·지역, {s['total_cities']}개 도시 입국 조건 (검수일 기록 {s['verified_count']}곳)</caption>
+        <thead><tr><th scope="col">국가·지역</th><th scope="col">입국 유형과 체류 조건</th>
+        <th scope="col">절차·비용·준비 시기</th><th scope="col">적용 범위와 예외</th>
+        <th scope="col">공식 안내와 검수일</th><th scope="col">도시별 가이드</th></tr></thead>
+        <tbody>{''.join(rows)}</tbody></table><section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>
+    ''')
 
 
 def city_body(
@@ -324,7 +372,7 @@ def render_html(static_dir: Path, meta: dict, body: str) -> str:
 def sitemap_xml() -> bytes:
     base = public_base_url()
     tree = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    urls = [("/", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
+    urls = [("/", None), (ENTRY_TOOL_PATH, None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
             *((f"/{slug}", None) for slug in POLICIES)]
     for path, updated in urls:
         element = SubElement(tree, "url")
@@ -343,5 +391,6 @@ def llms_text() -> str:
         f"# {SITE_NAME}", "", "> 출발지와 여행지의 시차, 날씨, 전압, 입국, 안전 정보를 비교하는 한국어 여행 준비 서비스.",
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
-        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)", *policies, "", "## 도시별 브리핑", "", *cities, "",
+        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
+        f"- [{ENTRY_TOOL_NAME}]({base}{ENTRY_TOOL_PATH}): 단기 관광 입국 조건, 비용, 준비 시기와 공식 안내.", *policies, "", "## 도시별 브리핑", "", *cities, "",
     ])
