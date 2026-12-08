@@ -287,6 +287,49 @@ export interface PageMeta {
   schema: Record<string, unknown>;
 }
 
+export type EntryCategory = 'pre_auth_paid' | 'arrival_card_required' | 'visa_free_optional' | 'visa_free_simple';
+export type EntryTimingMode = 'window_before_arrival' | 'pre_departure_recommended' | 'optional_before_arrival' | 'none';
+export interface EntryCityLink { id: string; city_ko: string; city_url: string }
+export interface EntryToolItem {
+  country_code: string;
+  country_ko: string;
+  country_en: string;
+  flag: string;
+  region: string;
+  popular: boolean;
+  category: EntryCategory;
+  category_label: string;
+  stay_label: string;
+  system_name: string;
+  fee_label: string;
+  timing_mode: EntryTimingMode;
+  window_days: number | null;
+  timing_label: string;
+  scam_warning: boolean;
+  summary: string;
+  verified_at: string | null;
+  primary_link_label: string;
+  primary_link_url: string;
+  official_sources: string[];
+  cities: EntryCityLink[];
+}
+export interface EntryToolSummary {
+  total_countries: number;
+  total_cities: number;
+  pre_auth_paid_count: number;
+  arrival_card_required_count: number;
+  visa_free_optional_count: number;
+  visa_free_simple_count: number;
+  verified_count: number;
+}
+export interface EntryToolResponse {
+  page_meta: PageMeta;
+  scope: { passport: string; passport_label: string; purpose: string; notice: string };
+  summary: EntryToolSummary;
+  items: EntryToolItem[];
+  faqs: { question: string; answer: string }[];
+}
+
 export interface PolicyContent {
   heading: string;
   sections: { heading: string; text: string; links: [string, string][] }[];

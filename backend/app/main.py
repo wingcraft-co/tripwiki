@@ -23,6 +23,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, seo
 from .airports import DEST_AIRPORTS, flight_search
+from .entry_rules import ENTRY_CATEGORIES, ENTRY_COMPARISONS, ENTRY_FAQS
 from .flight_prices import build_flight_price_view
 from .holiday_supplements import merged_feed, source_note
 from .holidays import city_holidays
@@ -825,6 +826,67 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
         **base,
         "price": price,
     }
+
+
+def _build_entry_tool() -> dict:
+    countries = {}
+    for dest in DESTINATIONS:
+        code = dest['country_code']
+        if code == 'KR':
+            continue
+        if code not in countries:
+            rule = dest['entry_requirements']
+            sources = rule['official_sources'] or ([dest['entry_link_url']] if dest.get('entry_link_url') else [])
+            countries[code] = {
+                'country_code': code, 'country_ko': dest['country_name_ko'], 'country_en': dest['country_name_en'],
+                'flag': dest['flag'], 'region': dest['region'], 'popular': False, **ENTRY_COMPARISONS[code],
+                'summary': dest['visa_summary'], 'verified_at': rule['verified_at'],
+                'primary_link_label': dest['entry_link_label'], 'primary_link_url': sources[0] if sources else None,
+                'official_sources': sources, 'cities': [],
+            }
+        item = countries[code]
+        item['popular'] |= dest['popular']
+        item['cities'].append({'id': dest['id'], 'city_ko': dest['city_name_ko'], 'city_url': seo.city_path(dest)})
+    priority = {key: rank for rank, key in enumerate(ENTRY_CATEGORIES)}
+    items = sorted(countries.values(), key=lambda i: (not i['popular'], priority[i['category']], i['country_ko']))
+    return {
+        'page_meta': seo.entry_tool_meta(),
+        'scope': {'passport': 'KR', 'passport_label': '대한민국 일반여권', 'purpose': '단기 관광',
+                  'notice': '대한민국 일반여권 단기 관광 기준입니다. 체류 목적, 환승 경로와 비자 보유 여부에 따라 달라질 수 있습니다. 출발 전 공식 안내를 다시 확인하세요.'},
+        'summary': {'total_countries': len(items), 'total_cities': sum(len(i['cities']) for i in items),
+                    **{c + '_count': sum(i['category'] == c for i in items) for c in ENTRY_CATEGORIES},
+                    'verified_count': sum(i['verified_at'] is not None for i in items)},
+        'items': items, 'faqs': ENTRY_FAQS,
+    }
+
+
+def _cached_entry_tool() -> tuple[dict, str]:
+    key = _cache_key('entry_tool')
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, 'HIT'
+    payload = _build_entry_tool()
+    _cache_set(key, payload)
+    return payload, 'MISS'
+
+
+@app.get('/api/tools/entry')
+def entry_tool(response: Response) -> dict:
+    payload, status = _cached_entry_tool()
+    response.headers['X-TripWiki-Cache'] = status
+    response.headers['Cache-Control'] = 'public, max-age=60, s-maxage=600, stale-while-revalidate=3600'
+    return payload
+
+
+@app.api_route('/tools/entry/', methods=['GET', 'HEAD'], include_in_schema=False)
+def redirect_entry_tool() -> RedirectResponse:
+    return RedirectResponse('/tools/entry', status_code=301)
+
+
+@app.api_route('/tools/entry', methods=['GET', 'HEAD'], include_in_schema=False)
+def entry_tool_document() -> HTMLResponse:
+    payload, _ = _cached_entry_tool()
+    return HTMLResponse(seo.render_html(STATIC_DIR, payload['page_meta'], seo.entry_tool_body(payload)))
 
 
 @app.get("/api/policies/{slug}")

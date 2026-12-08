@@ -459,3 +459,41 @@ body:has(.tb-layout-editor[open],.tb-directory[open]) {overflow:hidden}
 .tb-refresh-note[data-status=refreshed] {color:var(--tb-free)}
 .tb-refresh-note[data-status=rate_limited],.tb-refresh-note[data-status=fallback_cache],.tb-refresh-note[data-status=network_fallback] {color:var(--tb-visa)}
 .tb-flight-freshness {margin:10px 0 0}
+
+/* Entry requirements hub. Keep the official action next to the reviewed rule. */
+.et-nav {white-space:nowrap;font-weight:650}
+.et-nav[aria-current=page] {color:var(--tb-brand);background:var(--tb-wash)}
+.et-hub-link {display:inline-block;margin-top:16px;font:var(--tb-label);font-weight:600}
+.et-page {padding-top:clamp(28px,4vw,60px)}
+.et-page header .tb-intro {margin-top:8px}
+.et-kpis,.et-badges,.et-cities,.et-country {display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px}
+.et-kpis {margin-top:20px}
+.et-kpis span,.et-badges span,.et-cities a {padding:5px 10px;background:var(--tb-wash);border-radius:8px;font:var(--tb-label)}
+.et-badges span:first-child {color:var(--tb-brand);font-weight:650}
+.et-cities a:hover {color:var(--tb-brand);text-decoration:underline}
+.et-calculator {display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:24px 36px;margin-top:24px;align-items:start;background:var(--tb-wash);border-radius:var(--tb-card);padding:32px 36px}
+.et-field {display:grid;gap:6px;margin-block:16px;font:var(--tb-label);color:var(--tb-ink)}
+.et-result {display:grid;gap:14px;min-width:0;padding:24px;border-radius:var(--tb-card);background:var(--tb-paper)}
+.et-result h3 {margin-top:8px}
+.et-facts {display:grid;gap:4px;margin-block:12px;font:var(--tb-label)}
+.et-facts > div {display:grid;grid-template-columns:64px minmax(0,1fr);gap:10px}
+.et-facts dt {color:var(--tb-muted)}
+.et-schedule {border-top:var(--tb-rule);padding-top:12px}
+.et-schedule b {display:block;font:var(--tb-judgment);color:var(--tb-ink);font-variant-numeric:tabular-nums}
+.et-schedule p {margin-top:6px;font:var(--tb-label)}
+.et-scam {justify-self:start;border-radius:8px;padding:4px 9px;color:#92400e;background:#fff2de;font:var(--tb-label)}
+.et-notice {margin-top:12px}
+.et-index,.et-faq {margin-top:clamp(32px,5vw,64px)}
+.et-search {max-width:540px}
+.et-pills {min-width:0;margin-block:10px}
+.et-pills legend {font:var(--tb-label);font-weight:650;color:var(--tb-ink);margin-bottom:5px}
+.et-pills button {margin:0 6px 6px 0;border-radius:999px;padding:7px 14px;min-height:38px;background:var(--tb-wash);font:var(--tb-label)}
+.et-quick button {background:var(--tb-paper)}
+.et-pills button[aria-pressed=true] {color:white;background:var(--tb-ink)}
+.et-rows {margin-top:12px;border-top:var(--tb-rule)}
+.et-rows li {display:grid;grid-template-columns:minmax(0,1.6fr) auto minmax(0,1fr);gap:12px 24px;align-items:center;border-bottom:var(--tb-rule);padding-block:14px;font:var(--tb-label)}
+.et-rows li > button {display:grid;grid-template-columns:minmax(124px,.65fr) minmax(0,1fr);gap:8px;align-items:center;min-height:44px;text-align:left;padding:4px}
+.et-rows li > button:hover {background:var(--tb-wash)}
+.et-faq .tb-faq-list {margin-top:12px}
+@media(max-width:999px){.et-calculator{padding:24px;gap:20px}.et-result{padding:18px}.et-rows li{grid-template-columns:minmax(0,1fr) auto}.et-rows .et-cities{grid-column:1/-1}}
+@media(max-width:639px){.tb-header-tools:has(.et-nav) .tb-header-tagline{display:none}.tb-header-tools:has(.et-nav) button.tb-search span{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}.tb-header-tools:has(.et-nav) button.tb-search{width:40px}.et-calculator{grid-template-columns:minmax(0,1fr);padding:20px}.et-rows li > button{grid-template-columns:minmax(0,1fr)}.et-kpis span{font-size:14px}}
