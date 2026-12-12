@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Literal
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
@@ -23,10 +24,20 @@ from fastapi.staticfiles import StaticFiles
 
 from . import db, seo
 from .airports import DEST_AIRPORTS, flight_search
+from .city_guides import get_city_guide
 from .flight_prices import build_flight_price_view
 from .holiday_supplements import merged_feed, source_note
 from .holidays import city_holidays
-from .city_guides import CITY_GUIDES
+from .i18n import (
+    DEST_AIRPORTS_EN,
+    REGION_EN,
+    Lang,
+    localize_advisory,
+    localize_destination,
+    localize_holiday_source,
+    localize_origin,
+    resolve_lang,
+)
 from .rate_limit import CooldownTracker, SlidingWindowRateLimiter
 from .reliability import advisory_view, power_view
 from .seed_data import DESTINATION_MAP, DESTINATIONS, ORIGIN_COUNTRIES, ORIGIN_MAP
@@ -147,6 +158,25 @@ def _format_kst(iso_str: str | None) -> str | None:
         return None
 
 
+def _format_utc(iso_str: str | None) -> str | None:
+    if not iso_str:
+        return None
+    try:
+        dt = datetime.fromisoformat(iso_str)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+    except ValueError:
+        return None
+
+
+def _schedule_label(lang: Lang = "ko") -> str:
+    if lang == "en":
+        utc_hour = (SYNC_HOUR_KST - 9) % 24
+        return f"Daily at {utc_hour:02d}:{SYNC_MINUTE_KST:02d} UTC ({SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} KST)"
+    return f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)"
+
+
 def _is_stale_iso(iso_str: str | None, max_hours: float | None = None) -> bool:
     if not iso_str:
         return False
@@ -168,12 +198,16 @@ def _freshness_entry(
     fallback_label: str = "수집 대기 중",
     static_label: str | None = None,
     extra: dict[str, Any] | None = None,
+    lang: Lang = "ko",
 ) -> dict[str, Any]:
-    kst = _format_kst(fetched_at)
+    stamp = _format_utc(fetched_at) if lang == "en" else _format_kst(fetched_at)
     stale = bool(force_stale or (has_data and _is_stale_iso(fetched_at)))
-    if has_data and kst:
+    if has_data and stamp:
         source = "stale_cache" if stale else "daily_cache"
-        label = f"이전 캐시 유지 ({kst} 기준)" if stale else f"{kst} 기준"
+        if lang == "en":
+            label = f"Cached snapshot ({stamp})" if stale else f"Updated {stamp}"
+        else:
+            label = f"이전 캐시 유지 ({stamp} 기준)" if stale else f"{stamp} 기준"
     elif has_data and static_label:
         source = "static_seed"
         label = static_label
@@ -280,9 +314,15 @@ async def health() -> dict[str, Any]:
 
 
 @app.get("/api/bootstrap")
-async def bootstrap(response: Response) -> dict[str, Any]:
+async def bootstrap(
+    request: Request,
+    response: Response,
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
     response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
-    cache_key = _cache_key("bootstrap")
+    response.headers["Vary"] = "Accept-Language"
+    cache_key = _cache_key("bootstrap", resolved_lang)
     cached = _cache_get(cache_key)
     if cached is not None:
         response.headers["X-TripWiki-Cache"] = "HIT"
@@ -309,6 +349,7 @@ async def bootstrap(response: Response) -> dict[str, Any]:
                 "city_name_en": d["city_name_en"],
                 "flag": d["flag"],
                 "region": d["region"],
+                "region_en": REGION_EN.get(d["region"], d["region"]),
                 "popular": d["popular"],
                 "timezone": d["timezone"],
                 "currency_code": d["currency_code"],
@@ -319,22 +360,31 @@ async def bootstrap(response: Response) -> dict[str, Any]:
             }
         )
 
+    is_en = resolved_lang == "en"
+    coupang_banner = (
+        {"enabled": False, "src": "", "height": 140}
+        if is_en
+        else affiliates.get("coupang_banner", {"enabled": False, "src": "", "height": 140})
+    )
+
     payload = {
-        "page_meta": seo.home_meta(),
-        "origins": ORIGIN_COUNTRIES,
+        "lang": resolved_lang,
+        "monetization_mode": "global" if is_en else "kr_hybrid",
+        "page_meta": seo.home_meta(resolved_lang),
+        "origins": [localize_origin(o, resolved_lang) for o in ORIGIN_COUNTRIES],
         "destinations": destinations_compact,
         "sync": {
             "latest": latest,
             "next_run_at": job.next_run_time.isoformat() if job and job.next_run_time else None,
-            "schedule_label": f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)",
+            "schedule_label": _schedule_label(resolved_lang),
             "cache_mode": "morning_cache",
         },
         "ads": {
-            "coupang_disclosure": affiliates.get("coupang_disclosure", ""),
-            "coupang_banner": affiliates.get("coupang_banner", {"enabled": False, "src": "", "height": 140}),
+            "coupang_disclosure": "" if is_en else affiliates.get("coupang_disclosure", ""),
+            "coupang_banner": coupang_banner,
             "adsense_client": affiliates.get("adsense_client", ""),
             "adsense_slot": affiliates.get("adsense_slot", ""),
-            "travel_partners": affiliates.get("travel_partners", []),
+            "travel_partners": [] if is_en else affiliates.get("travel_partners", []),
         },
         "analytics": analytics_config(),
     }
@@ -354,24 +404,37 @@ def _build_freshness(
     flight_data: dict[str, Any] | None,
     advisory: dict[str, Any],
     latest_sync: dict[str, Any] | None,
+    lang: Lang = "ko",
 ) -> dict[str, Any]:
+    is_en = lang == "en"
     weather_meta = _freshness_entry(
         weather.get("fetched_at") if weather else None,
         has_data=bool(weather),
-        fallback_label="날씨 수집 대기 중",
+        fallback_label="Weather sync pending" if is_en else "날씨 수집 대기 중",
+        lang=lang,
     )
     fx_meta = _freshness_entry(
         fx_info.get("fetched_at") if fx_info else None,
         has_data=bool(fx_info),
-        fallback_label="환율 수집 대기 중",
+        fallback_label="FX sync pending" if is_en else "환율 수집 대기 중",
         extra={"provider_updated_at": fx_info.get("provider_updated_at") if fx_info else None},
+        lang=lang,
     )
-    holiday_static = f"공식 검수 {holidays_source['verified_at']} 기준" if holidays_source else None
+    holiday_static = (
+        (f"Verified {holidays_source['verified_at']}" if is_en else f"공식 검수 {holidays_source['verified_at']} 기준")
+        if holidays_source
+        else None
+    )
     holiday_meta = _freshness_entry(
         holidays.get("fetched_at") if holidays else None,
         has_data=holiday_state in ("has_events", "confirmed_empty"),
-        fallback_label="공휴일 미지원" if holiday_state == "unsupported" else "공휴일 수집 대기 중",
+        fallback_label=(
+            ("Holiday feed unsupported" if holiday_state == "unsupported" else "Holiday sync pending")
+            if is_en
+            else ("공휴일 미지원" if holiday_state == "unsupported" else "공휴일 수집 대기 중")
+        ),
         static_label=holiday_static,
+        lang=lang,
     )
 
     flight_price = (flight_data or {}).get("price") if flight_data else None
@@ -379,12 +442,15 @@ def _build_freshness(
         obs_date = flight_price.get("observed_date")
         fp_stale = bool(flight_price.get("is_stale"))
         fp_fetched = flight_price.get("fetched_at")
-        fp_kst = _format_kst(fp_fetched)
+        fp_stamp = _format_utc(fp_fetched) if is_en else _format_kst(fp_fetched)
         if fp_stale:
-            fp_label = f"이전 시세 캐시 ({obs_date} 기준)"
+            fp_label = f"Cached fare ({obs_date})" if is_en else f"이전 시세 캐시 ({obs_date} 기준)"
             fp_source = "stale_cache"
         else:
-            fp_label = f"{fp_kst} 기준" if fp_kst else f"{obs_date} 기준"
+            if is_en:
+                fp_label = f"Updated {fp_stamp}" if fp_stamp else f"As of {obs_date}"
+            else:
+                fp_label = f"{fp_stamp} 기준" if fp_stamp else f"{obs_date} 기준"
             fp_source = "daily_cache"
         flight_meta = {
             "fetched_at": fp_fetched,
@@ -399,7 +465,7 @@ def _build_freshness(
             "observed_date": None,
             "is_stale": False,
             "source": "not_configured",
-            "label": "시세 API 미설정",
+            "label": "Fare API not configured" if is_en else "시세 API 미설정",
         }
     else:
         flight_meta = {
@@ -407,30 +473,42 @@ def _build_freshness(
             "observed_date": None,
             "is_stale": False,
             "source": "unavailable",
-            "label": "캐시된 노선 시세 없음" if flight_data else "동일 도시",
+            "label": (
+                ("No cached route fare" if flight_data else "Same city")
+                if is_en
+                else ("캐시된 노선 시세 없음" if flight_data else "동일 도시")
+            ),
         }
 
     mofa_feed = advisory.get("mofa_feed") or {}
     mofa_last_good = mofa_feed.get("last_good_at")
     safety_review = dest.get("safety_review")
-    if advisory.get("mofa_state") in ("available", "regional", "no_records") and mofa_last_good:
-        advisory_meta = _freshness_entry(mofa_last_good, has_data=True)
+    if is_en and advisory.get("fetched_at"):
+        advisory_meta = _freshness_entry(advisory.get("fetched_at"), has_data=True, lang=lang)
+    elif advisory.get("mofa_state") in ("available", "regional", "no_records") and mofa_last_good:
+        advisory_meta = _freshness_entry(mofa_last_good, has_data=True, lang=lang)
     elif mofa_last_good:
-        advisory_meta = _freshness_entry(mofa_last_good, has_data=True, force_stale=True)
+        advisory_meta = _freshness_entry(mofa_last_good, has_data=True, force_stale=True, lang=lang)
     elif safety_review and safety_review.get("verified_at"):
         advisory_meta = _freshness_entry(
             None,
             has_data=True,
-            static_label=f"공식 검수 {safety_review['verified_at']} 기준",
+            static_label=(f"Verified {safety_review['verified_at']}" if is_en else f"공식 검수 {safety_review['verified_at']} 기준"),
+            lang=lang,
         )
     elif advisory.get("fetched_at"):
-        advisory_meta = _freshness_entry(advisory.get("fetched_at"), has_data=True)
+        advisory_meta = _freshness_entry(advisory.get("fetched_at"), has_data=True, lang=lang)
     else:
-        advisory_meta = _freshness_entry(None, has_data=False, fallback_label="공식 원문 확인 필요")
+        advisory_meta = _freshness_entry(
+            None,
+            has_data=False,
+            fallback_label="Check official source" if is_en else "공식 원문 확인 필요",
+            lang=lang,
+        )
 
     return {
         "mode": "morning_cache",
-        "schedule_label": f"매일 오전 {SYNC_HOUR_KST:02d}:{SYNC_MINUTE_KST:02d} (KST)",
+        "schedule_label": _schedule_label(lang),
         "last_sync_at": latest_sync.get("finished_at") if latest_sync else None,
         "items": {
             "weather": weather_meta,
@@ -447,14 +525,27 @@ def _build_freshness(
     }
 
 
-def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dict[str, Any]:
+def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any], lang: Lang = "ko") -> dict[str, Any]:
+    is_en = lang == "en"
+    loc_dest = localize_destination(dest, lang)
+    loc_origin = localize_origin(origin, lang)
     weather = db.get_weather(dest["id"])
     code = dest["country_code"]
     us = db.get_advisory(code) if code not in ("US", "GU") else None
-    advisory = {"country_code": code, "fetched_at": None, "us_level": None, "us_title": None,
-                "us_link": None, "us_updated_at": None, **(us or {}),
-                "us_state": "not_applicable" if code in ("US", "GU") else "available" if us and us["us_level"] else "unavailable",
-                **current_mofa(code)}
+    advisory = localize_advisory(
+        {
+            "country_code": code,
+            "fetched_at": None,
+            "us_level": None,
+            "us_title": None,
+            "us_link": None,
+            "us_updated_at": None,
+            **(us or {}),
+            "us_state": "not_applicable" if code in ("US", "GU") else "available" if us and us["us_level"] else "unavailable",
+            **current_mofa(code),
+        },
+        lang,
+    )
     holidays = db.get_holidays(dest["country_code"])
     holiday_list = city_holidays(dest, merged_feed(code, holidays["holidays"] if holidays else []))
     holiday_state = holidays["state"] if holidays else "unavailable"
@@ -464,7 +555,7 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
     elif holiday_state == "has_events":
         # Country feed has entries, but none apply to this city from today on.
         holiday_state = "confirmed_empty"
-    holidays_src = source_note(code) if holiday_list else None
+    holidays_src = localize_holiday_source(source_note(code) if holiday_list else None, code, lang)
     fx_row = db.get_exchange_rates("USD")
     latest_sync = db.get_latest_sync_log()
     affiliates = load_affiliates_config()
@@ -473,23 +564,25 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
     fx_info: dict[str, Any] | None = None
     if fx_row and fx_row.get("rates"):
         rates = fx_row["rates"]
-        o_curr = origin["currency_code"]
-        d_curr = dest["currency_code"]
+        o_curr = loc_origin["currency_code"]
+        d_curr = loc_dest["currency_code"]
         o_rate = rates.get(o_curr)
         d_rate = rates.get(d_curr)
         if o_rate and d_rate:
             # 1 dest currency in origin currency
             one_dest_in_origin = o_rate / d_rate
-            unit = dest.get("fx_unit", 1)
+            unit = loc_dest.get("fx_unit", 1)
             if o_curr == d_curr:
                 unit = 1
             fx_info = {
                 "origin_currency": o_curr,
-                "origin_symbol": origin["currency_symbol"],
-                "origin_name_ko": origin["currency_name_ko"],
+                "origin_symbol": loc_origin["currency_symbol"],
+                "origin_name_ko": loc_origin["currency_name_ko"],
+                "origin_name_en": loc_origin["currency_name_en"],
                 "dest_currency": d_curr,
-                "dest_symbol": dest["currency_symbol"],
-                "dest_name_ko": dest["currency_name_ko"],
+                "dest_symbol": loc_dest["currency_symbol"],
+                "dest_name_ko": loc_dest["currency_name_ko"],
+                "dest_name_en": loc_dest["currency_name_en"],
                 "unit": unit,
                 "unit_in_origin": round(one_dest_in_origin * unit, 2),
                 "one_dest_in_origin": one_dest_in_origin,
@@ -498,13 +591,12 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
                 "provider_updated_at": fx_row["provider_updated_at"],
             }
 
-    power = power_view(origin, dest)
+    power = power_view(loc_origin, loc_dest)
     plug_compatible = power["pin_fit"] == "compatible"  # legacy, pin fit only
     flight = dest["flight_hours_from_kr"] if origin["code"] == "KR" else None
-    flight_data = current_flight_search(dest, origin)
+    flight_data = current_flight_search(dest, origin, lang=lang)
 
-    # Smart context-aware Coupang Partners gear recommendations
-    gear_pool = affiliates.get("gear_items", [])
+    # Smart context-aware gear recommendations (Coupang for KO, Amazon Associates when configured for EN)
     dynamic_tags = set(dest.get("gear_tags", [])) - {"adapter"}
     if not plug_compatible:
         dynamic_tags.add("adapter")
@@ -522,6 +614,7 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
         if max_uv >= 7:
             dynamic_tags.add("sun")
 
+    gear_pool = resolve_global_gear(affiliates) if is_en else affiliates.get("gear_items", [])
     scored_gear: list[tuple[int, dict[str, Any]]] = []
     for item in gear_pool:
         if not str(item.get("url", "")).startswith("https://"):
@@ -534,8 +627,28 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
         scored_gear.append((overlap * 10 + priority, item))
     scored_gear.sort(key=lambda x: x[0], reverse=True)
     recommended_gear = [item for _, item in scored_gear[:6]]
-    country_picks = resolve_country_picks(dest, affiliates)
-    travel_brands = resolve_travel_brands(dest, affiliates)
+
+    country_picks = [] if is_en else resolve_country_picks(dest, affiliates)
+    travel_brands = resolve_travel_brands(dest, affiliates, origin=origin, lang=lang)
+    travel_brands_disclosure = (
+        affiliates.get("travel_brands_disclosure_en", "")
+        if is_en
+        else affiliates.get("travel_brands_disclosure", "")
+    )
+    travel_partners = (
+        resolve_global_partners(dest, affiliates, origin=origin)
+        if is_en
+        else affiliates.get("travel_partners", [])
+    )
+    travel_partners_disclosure = (
+        travel_brands_disclosure if is_en else affiliates.get("coupang_disclosure", "")
+    )
+    gear_disclosure = (
+        affiliates.get("amazon_disclosure_en", "")
+        if is_en
+        else affiliates.get("coupang_disclosure", "")
+    )
+
     freshness = _build_freshness(
         dest=dest,
         weather=weather,
@@ -546,19 +659,32 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
         flight_data=flight_data,
         advisory=advisory,
         latest_sync=latest_sync,
+        lang=lang,
     )
 
-    return {
-        "page_meta": seo.city_meta(dest),
-        "origin": origin,
-        "destination": {**dest, "plug_note": {
+    plug_notes = (
+        {
+            "compatible": "Plug pins match. Check your device label for voltage and frequency.",
+            "partial": "Only some plug shapes overlap. Confirm your hotel socket type.",
+            "adapter_needed": "A pin adapter is required for your origin plug. Note that pin adapters do not convert voltage.",
+        }
+        if is_en
+        else {
             "compatible": "핀 규격 일치. 전압과 주파수는 기기 라벨을 확인하세요.",
             "partial": "일부 핀 규격만 겹칩니다. 숙소 소켓과 실제 플러그를 확인하세요.",
             "adapter_needed": "출발지 플러그에 핀 어댑터가 필요합니다. 변압 기능은 없습니다.",
-        }[power["pin_fit"]], "baseline_safety": {
+        }
+    )
+
+    return {
+        "lang": lang,
+        "monetization_mode": "global" if is_en else "kr_hybrid",
+        "page_meta": seo.city_meta(dest, lang=lang),
+        "origin": loc_origin,
+        "destination": {**loc_dest, "plug_note": plug_notes[power["pin_fit"]], "baseline_safety": {
             "level": advisory["mofa_level"] or -1, "label": advisory["mofa_label"],
-            "summary": advisory["mofa_summary"] or "공식 지역별 경보 원문 확인",
-            "cautions": dest["safety_notes"],
+            "summary": advisory["mofa_summary"] or ("Check official regional travel advisories" if is_en else "공식 지역별 경보 원문 확인"),
+            "cautions": loc_dest["safety_notes"],
         }},
         **power,
         "flight_from_origin": flight,
@@ -570,13 +696,15 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
         "advisory": advisory,
         "holidays": holiday_list,
         "holidays_source": holidays_src,
-        "city_guide": CITY_GUIDES.get(dest["id"]),
+        "city_guide": get_city_guide(dest["id"], lang),
         "recommended_gear": recommended_gear,
+        "gear_disclosure": gear_disclosure,
         "country_picks": country_picks,
         "travel_brands": travel_brands,
-        "travel_brands_disclosure": affiliates.get("travel_brands_disclosure", ""),
-        "coupang_disclosure": affiliates.get("coupang_disclosure", ""),
-        "travel_partners": affiliates.get("travel_partners", []),
+        "travel_brands_disclosure": travel_brands_disclosure,
+        "coupang_disclosure": "" if is_en else affiliates.get("coupang_disclosure", ""),
+        "travel_partners": travel_partners,
+        "travel_partners_disclosure": travel_partners_disclosure,
         "last_sync_at": latest_sync.get("finished_at") if latest_sync else None,
         "freshness": freshness,
     }
@@ -584,23 +712,27 @@ def _assemble_trip_briefing(dest: dict[str, Any], origin: dict[str, Any]) -> dic
 
 @app.get("/api/trip")
 async def get_trip_briefing(
+    request: Request,
     response: Response,
     to: str = Query("jp-tokyo", description="Destination ID"),
     from_code: str = Query("KR", alias="from", description="Origin country code"),
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
 ) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
     response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    response.headers["Vary"] = "Accept-Language"
     dest = DESTINATION_MAP.get(to)
     if not dest:
         raise HTTPException(status_code=404, detail="Unknown destination")
 
     origin = ORIGIN_MAP.get(from_code) or ORIGIN_MAP["KR"]
-    cache_key = _cache_key("trip", dest["id"], origin["code"])
+    cache_key = _cache_key("trip", dest["id"], origin["code"], resolved_lang)
     cached = _cache_get(cache_key)
     if cached is not None:
         response.headers["X-TripWiki-Cache"] = "HIT"
         return cached
 
-    payload = _assemble_trip_briefing(dest, origin)
+    payload = _assemble_trip_briefing(dest, origin, lang=resolved_lang)
     _cache_set(cache_key, payload)
     response.headers["X-TripWiki-Cache"] = "MISS"
     return payload
@@ -613,12 +745,15 @@ async def refresh_trip_realtime(
     to: str = Query("jp-tokyo", description="Destination ID"),
     from_code: str = Query("KR", alias="from", description="Origin country code"),
     scope: Literal["weather", "fx", "all"] = Query("all", description="Realtime refresh target"),
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
 ) -> dict[str, Any]:
     """On-demand realtime refresh guarded by RPM limits and per-target cooldown.
 
     Never fails with empty data: when rate-limited, cooling down, or upstream fails,
     always returns HTTP 200 with the latest cached briefing and explicit freshness metadata.
     """
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    is_en = resolved_lang == "en"
     response.headers["Cache-Control"] = "no-store"
     dest = DESTINATION_MAP.get(to)
     if not dest:
@@ -646,7 +781,7 @@ async def refresh_trip_realtime(
 
     if not eligible:
         wait = min(cooldown_waits) if cooldown_waits else cooldown_sec
-        briefing = _assemble_trip_briefing(dest, origin)
+        briefing = _assemble_trip_briefing(dest, origin, lang=resolved_lang)
         return {
             "refresh": {
                 "status": "cooldown",
@@ -655,7 +790,11 @@ async def refresh_trip_realtime(
                 "retry_after_sec": wait,
                 "rpm_limit": rpm_limit,
                 "client_rpm_limit": client_rpm_limit,
-                "message": f"방금 갱신된 최신 캐시를 표시 중입니다. 약 {wait}초 후 다시 확인할 수 있습니다.",
+                "message": (
+                    f"Showing freshly updated cache. Try again in about {wait}s."
+                    if is_en
+                    else f"방금 갱신된 최신 캐시를 표시 중입니다. 약 {wait}초 후 다시 확인할 수 있습니다."
+                ),
             },
             "briefing": briefing,
         }
@@ -663,7 +802,7 @@ async def refresh_trip_realtime(
     client_ip = _client_ip(request)
     client_decision = realtime_limiter.allow(f"client:{client_ip}", client_rpm_limit)
     if not client_decision.allowed:
-        briefing = _assemble_trip_briefing(dest, origin)
+        briefing = _assemble_trip_briefing(dest, origin, lang=resolved_lang)
         return {
             "refresh": {
                 "status": "rate_limited",
@@ -672,14 +811,18 @@ async def refresh_trip_realtime(
                 "retry_after_sec": client_decision.retry_after,
                 "rpm_limit": rpm_limit,
                 "client_rpm_limit": client_rpm_limit,
-                "message": f"실시간 조회 요청이 많아 분당 제한({client_rpm_limit}회/분)이 적용되었습니다. 기존 캐시 데이터를 유지합니다.",
+                "message": (
+                    f"Too many live refresh requests ({client_rpm_limit}/min limit). Keeping cached data."
+                    if is_en
+                    else f"실시간 조회 요청이 많아 분당 제한({client_rpm_limit}회/분)이 적용되었습니다. 기존 캐시 데이터를 유지합니다."
+                ),
             },
             "briefing": briefing,
         }
 
     global_decision = realtime_limiter.allow("global:realtime", rpm_limit)
     if not global_decision.allowed:
-        briefing = _assemble_trip_briefing(dest, origin)
+        briefing = _assemble_trip_briefing(dest, origin, lang=resolved_lang)
         return {
             "refresh": {
                 "status": "rate_limited",
@@ -688,7 +831,11 @@ async def refresh_trip_realtime(
                 "retry_after_sec": global_decision.retry_after,
                 "rpm_limit": rpm_limit,
                 "client_rpm_limit": client_rpm_limit,
-                "message": f"실시간 조회 트래픽 보호({rpm_limit}회/분)로 기존 캐시 데이터를 표시합니다.",
+                "message": (
+                    f"Global refresh rate limit ({rpm_limit}/min) active. Showing cached data."
+                    if is_en
+                    else f"실시간 조회 트래픽 보호({rpm_limit}회/분)로 기존 캐시 데이터를 표시합니다."
+                ),
             },
             "briefing": briefing,
         }
@@ -708,14 +855,22 @@ async def refresh_trip_realtime(
             realtime_cooldown.mark(target_keys[t])
             refreshed.append(t)
 
-    briefing = _assemble_trip_briefing(dest, origin)
+    briefing = _assemble_trip_briefing(dest, origin, lang=resolved_lang)
     if refreshed:
-        names = "와 ".join({"weather": "날씨", "fx": "환율"}[t] for t in refreshed)
+        if is_en:
+            names = " and ".join({"weather": "weather", "fx": "exchange rate"}[t] for t in refreshed)
+            message = f"Updated live {names} data."
+        else:
+            names = "와 ".join({"weather": "날씨", "fx": "환율"}[t] for t in refreshed)
+            message = f"최신 {names} 데이터를 반영했습니다."
         status = "refreshed"
-        message = f"최신 {names} 데이터를 반영했습니다."
     else:
         status = "fallback_cache"
-        message = "외부 데이터 일시 지연으로 마지막 정상 캐시 데이터를 유지합니다."
+        message = (
+            "Upstream temporarily delayed; showing the last valid cached snapshot."
+            if is_en
+            else "외부 데이터 일시 지연으로 마지막 정상 캐시 데이터를 유지합니다."
+        )
 
     return {
         "refresh": {
@@ -767,24 +922,92 @@ async def trigger_manual_sync(
 MAX_COUNTRY_PICKS = 3
 
 
-def resolve_travel_brands(dest: dict[str, Any], affiliates: dict[str, Any]) -> list[dict[str, Any]]:
+def _origin_country_code(origin: dict[str, Any] | None) -> str:
+    if not origin:
+        return "KR"
+    return str(origin.get("code", "KR")).split("-", 1)[0].upper()
+
+
+def resolve_global_gear(affiliates: dict[str, Any]) -> list[dict[str, Any]]:
+    """Amazon Associates / global travel gear catalog; auto-hides items until tag or direct URL is configured."""
+    tag = str(affiliates.get("amazon_associate_tag", "")).strip()
+    items: list[dict[str, Any]] = []
+    for raw in affiliates.get("global_gear_items", []):
+        url = str(raw.get("url", "")).strip()
+        if not url.startswith("https://"):
+            query = str(raw.get("amazon_query", "")).strip()
+            if tag and query:
+                url = f"https://www.amazon.com/s?{urlencode({'k': query, 'tag': tag})}"
+            else:
+                continue
+        items.append({**raw, "url": url, "network": "amazon"})
+    return items
+
+
+def resolve_travel_brands(
+    dest: dict[str, Any],
+    affiliates: dict[str, Any],
+    origin: dict[str, Any] | None = None,
+    lang: Lang = "ko",
+) -> list[dict[str, Any]]:
     """Travelpayouts brand cards for the destination; links come only from the account's Links tool."""
-    if dest["country_code"] == "KR":
+    if dest["country_code"] == _origin_country_code(origin):
         return []  # home country of the audience: no outbound travel booking offers
-    airport = (DEST_AIRPORTS.get(dest["id"]) or {}).get("label", dest["city_name_ko"])
-    values = {"city": dest["city_name_ko"], "country": dest["country_name_ko"], "airport": airport}
+    if lang == "en":
+        airport = (DEST_AIRPORTS_EN.get(dest["id"]) or {}).get("label", dest["city_name_en"])
+        values = {"city": dest["city_name_en"], "country": dest["country_name_en"], "airport": airport}
+    else:
+        airport = (DEST_AIRPORTS.get(dest["id"]) or {}).get("label", dest["city_name_ko"])
+        values = {"city": dest["city_name_ko"], "country": dest["country_name_ko"], "airport": airport}
     cards = []
     for brand in affiliates.get("travel_brands", []):
         url = str(brand.get("url", ""))
         if not url.startswith("https://"):
             continue
+        badge = brand.get("badge_en" if lang == "en" else "badge") or brand.get("badge", "")
+        title_tpl = brand.get("title_en" if lang == "en" else "title") or brand.get("title", "")
+        desc_tpl = brand.get("description_en" if lang == "en" else "description") or brand.get("description", "")
+        cta = brand.get("cta_en" if lang == "en" else "cta") or ("View" if lang == "en" else "보기")
         cards.append({
-            "id": brand["id"], "brand": brand.get("brand", ""), "badge": brand.get("badge", ""),
-            "title": brand.get("title", "").format(**values),
-            "description": brand.get("description", "").format(**values),
-            "cta": brand.get("cta", "보기"), "url": url,
+            "id": brand["id"],
+            "brand": brand.get("brand", ""),
+            "badge": badge,
+            "title": title_tpl.format(**values),
+            "description": desc_tpl.format(**values),
+            "cta": cta,
+            "url": url,
+            "network": "travelpayouts",
         })
     return cards
+
+
+def resolve_global_partners(
+    dest: dict[str, Any],
+    affiliates: dict[str, Any],
+    origin: dict[str, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Top-funnel global travel partners (Travelpayouts: Airalo eSIM, Klook, Kiwitaxi) replacing Coupang on EN pages."""
+    brands = resolve_travel_brands(dest, affiliates, origin=origin, lang="en")
+    priority_ids = ("airalo", "klook", "kiwitaxi")
+    by_id = {b["id"]: b for b in brands}
+    accent_map = {"airalo": "sky", "klook": "emerald", "kiwitaxi": "amber"}
+    id_map = {"airalo": "esim", "klook": "tours", "kiwitaxi": "transfer"}
+    out = []
+    for bid in priority_ids:
+        b = by_id.get(bid)
+        if not b:
+            continue
+        out.append({
+            "id": id_map[bid],
+            "badge": b["badge"],
+            "title": b["title"],
+            "description": b["description"],
+            "cta": b["cta"],
+            "url": b["url"],
+            "accent": accent_map[bid],
+            "network": "travelpayouts",
+        })
+    return out
 
 
 def resolve_country_picks(dest: dict[str, Any], affiliates: dict[str, Any]) -> list[dict[str, Any]]:
@@ -810,8 +1033,13 @@ def current_mofa(code: str) -> dict:
     return advisory_view(code, db.get_advisory_feeds(), bool(os.getenv("MOFA_API_KEY", "").strip()))
 
 
-def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[str, Any] | None:
-    base = flight_search(dest, origin)
+def current_flight_search(
+    dest: dict[str, Any],
+    origin: dict[str, Any],
+    *,
+    lang: Lang = "ko",
+) -> dict[str, Any] | None:
+    base = flight_search(dest, origin, lang=lang)
     if not base:
         return None
     currency = origin["currency_code"]
@@ -820,6 +1048,7 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
         history,
         currency=currency,
         country_code=dest.get("country_code"),
+        lang=lang,
     )
     return {
         **base,
@@ -828,10 +1057,17 @@ def current_flight_search(dest: dict[str, Any], origin: dict[str, Any]) -> dict[
 
 
 @app.get("/api/policies/{slug}")
-async def get_policy(slug: str) -> dict:
+async def get_policy(
+    slug: str,
+    request: Request,
+    response: Response,
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict:
     if slug not in seo.POLICIES:
         raise HTTPException(status_code=404, detail="Unknown policy")
-    return seo.policy_page(slug)
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    response.headers["Vary"] = "Accept-Language"
+    return seo.policy_page(slug, lang=resolved_lang)
 
 
 @app.api_route("/sitemap.xml", methods=["GET", "HEAD"], include_in_schema=False)
@@ -856,8 +1092,10 @@ async def ads_txt() -> PlainTextResponse:
 
 
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)
-def home_document() -> HTMLResponse:
-    return HTMLResponse(seo.render_html(STATIC_DIR, seo.home_meta(), seo.home_body()))
+def home_document(request: Request) -> HTMLResponse:
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    html = seo.render_html(STATIC_DIR, seo.home_meta(lang), seo.home_body(lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
 
 
 @app.api_route("/city/{dest_id}", methods=["GET", "HEAD"], include_in_schema=False)
@@ -870,22 +1108,41 @@ def city_document(dest_id: str, request: Request) -> Response:
     if request.url.path != canonical_path:
         query = f"?{request.url.query}" if request.url.query else ""
         return RedirectResponse(canonical_path + query, status_code=301)
-    origin = ORIGIN_MAP.get(request.query_params.get("from"), ORIGIN_MAP["KR"])
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    default_origin = ORIGIN_MAP["US"] if lang == "en" else ORIGIN_MAP["KR"]
+    origin = ORIGIN_MAP.get(request.query_params.get("from"), default_origin)
     holidays_row = db.get_holidays(dest["country_code"])
     holiday_list = city_holidays(dest, merged_feed(dest["country_code"], holidays_row["holidays"] if holidays_row else []))
+    code = dest["country_code"]
+    us = db.get_advisory(code) if code not in ("US", "GU") else None
+    advisory = {
+        "country_code": code,
+        "fetched_at": None,
+        "us_level": None,
+        "us_title": None,
+        "us_link": None,
+        "us_updated_at": None,
+        **(us or {}),
+        "us_state": "not_applicable" if code in ("US", "GU") else "available" if us and us["us_level"] else "unavailable",
+        **current_mofa(code),
+    }
     body = seo.city_body(
         dest,
-        current_mofa(dest["country_code"]),
+        advisory,
         origin,
         holidays=holiday_list,
-        flight=current_flight_search(dest, origin),
+        flight=current_flight_search(dest, origin, lang=lang),
+        lang=lang,
     )
-    return HTMLResponse(seo.render_html(STATIC_DIR, seo.city_meta(dest), body))
+    html = seo.render_html(STATIC_DIR, seo.city_meta(dest, lang=lang), body, lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
 
 
 def policy_document(request: Request) -> HTMLResponse:
-    page = seo.policy_page(request.url.path.lstrip("/"))
-    return HTMLResponse(seo.render_html(STATIC_DIR, page["page_meta"], seo.policy_body(page)))
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    page = seo.policy_page(request.url.path.lstrip("/"), lang=lang)
+    html = seo.render_html(STATIC_DIR, page["page_meta"], seo.policy_body(page, lang=lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
 
 
 for slug in seo.POLICIES:

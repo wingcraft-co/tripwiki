@@ -9,8 +9,9 @@ from pathlib import Path
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
-from .city_guides import CITY_GUIDES
+from .city_guides import get_city_guide
 from .flight_prices import round_display_fare
+from .i18n import POLICIES_EN, US_ADVISORIES_URL, localize_advisory, localize_destination, localize_origin
 from .reliability import power_view
 from .seed_data import DESTINATIONS
 
@@ -101,7 +102,14 @@ def page_meta(title, description, path, schema_builder, *, og_type="website") ->
             "og_type": og_type, "schema": {"@context": "https://schema.org", "@graph": schema_builder(base, url)}}
 
 
-def home_meta() -> dict:
+def home_meta(lang: str = "ko") -> dict:
+    if lang == "en":
+        return page_meta(
+            f"{SITE_ALT_NAME} — Time Difference, Weather, FX, Plugs & Travel Briefings",
+            f"Compare time difference, 7-day weather, exchange rates, power plugs, public holidays, and travel advisories across {len(DESTINATIONS)} global destinations.",
+            "/",
+            lambda _, url: [{"@type": "WebSite", "name": SITE_ALT_NAME, "alternateName": SITE_NAME, "url": url, "inLanguage": "en"}],
+        )
     return page_meta(
         f"{SITE_NAME} ({SITE_ALT_NAME}) — 여행지 시차, 날씨, 환율, 입국 정보",
         f"{len(DESTINATIONS)}개 여행지의 시차, 날씨, 전압, 입국 준비와 여행경보를 확인하세요. 출발지와 여행지를 선택해 한곳에서 비교할 수 있습니다.",
@@ -109,7 +117,30 @@ def home_meta() -> dict:
     )
 
 
-def city_meta(dest: dict) -> dict:
+def city_meta(dest: dict, lang: str = "ko") -> dict:
+    if lang == "en":
+        city = dest["city_name_en"]
+        country = dest["country_name_en"]
+        def schema_en(base, url):
+            webpage = {
+                "@type": "WebPage",
+                "name": f"{city} Travel Guide",
+                "url": url,
+                "inLanguage": "en",
+                "about": {"@type": "Place", "name": city},
+                "dateModified": city_lastmod(dest),
+            }
+            return [webpage, {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "Destinations", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": city, "item": url},
+            ]}]
+        return page_meta(
+            f"{city} Travel Briefing | Time, Weather, Voltage & FX — {SITE_ALT_NAME}",
+            f"Plan your trip to {city}, {country}: power is {dest['voltage']} with Type {', '.join(dest['plug_types'])} plugs. Check live time difference, weather, exchange rates, holidays, and advisories.",
+            city_path(dest),
+            schema_en,
+        )
+
     city = dest["city_name_ko"]
     def schema(base, url):
         webpage = {"@type": "WebPage", "name": f"{city} 여행 준비", "url": url, "inLanguage": "ko",
@@ -126,7 +157,16 @@ def city_meta(dest: dict) -> dict:
                      city_path(dest), schema)
 
 
-def policy_page(slug: str) -> dict:
+def policy_page(slug: str, lang: str = "ko") -> dict:
+    if lang == "en":
+        policy = POLICIES_EN[slug]
+        meta = page_meta(
+            f"{policy['heading']} — {SITE_ALT_NAME}",
+            policy["description"],
+            f"/{slug}",
+            lambda _, url: [{"@type": "WebPage", "name": policy["heading"], "url": url, "inLanguage": "en"}],
+        )
+        return {**policy, "page_meta": meta}
     policy = POLICIES[slug]
     meta = page_meta(f"{policy['heading']} — {SITE_NAME}", policy["description"], f"/{slug}",
                      lambda _, url: [{"@type": "WebPage", "name": policy["heading"], "url": url, "inLanguage": "ko"}])
@@ -137,18 +177,27 @@ def link(label: str, href: str) -> str:
     return f'<a href="{escape(href)}">{escape(label)}</a>'
 
 
-def document_body(body: str) -> str:
-    policies = " | ".join(link(p["heading"], f"/{slug}") for slug, p in POLICIES.items())
-    return f'<main class="document-shell document-copy">{body}<footer aria-label="서비스 안내">{policies}</footer></main>'
+def document_body(body: str, lang: str = "ko") -> str:
+    source_policies = POLICIES_EN if lang == "en" else POLICIES
+    footer_label = "Site Information" if lang == "en" else "서비스 안내"
+    policies = " | ".join(link(p["heading"], f"/{slug}") for slug, p in source_policies.items())
+    return f'<main class="document-shell document-copy">{body}<footer aria-label="{footer_label}">{policies}</footer></main>'
 
 
-def city_index(destinations) -> str:
+def city_index(destinations, lang: str = "ko") -> str:
+    key = "city_name_en" if lang == "en" else "city_name_ko"
     return '<ul class="document-index">' + "".join(
-        f'<li>{link(dest["city_name_ko"], city_path(dest))}</li>' for dest in destinations
+        f'<li>{link(dest[key], city_path(dest))}</li>' for dest in destinations
     ) + '</ul>'
 
 
-def home_body() -> str:
+def home_body(lang: str = "ko") -> str:
+    if lang == "en":
+        return document_body(
+            f'<h1>{SITE_ALT_NAME}</h1><p>Choose a destination to compare time difference, weather, exchange rates, voltage, holidays, and travel advisories.</p>'
+            f'<nav aria-label="Destinations"><h2>Destinations</h2>{city_index(DESTINATIONS, lang="en")}</nav>',
+            lang="en",
+        )
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
 
@@ -159,7 +208,100 @@ def city_body(
     origin: dict,
     holidays: list[dict] | None = None,
     flight: dict | None = None,
+    lang: str = "ko",
 ) -> str:
+    if lang == "en":
+        d = localize_destination(dest, "en")
+        orig = localize_origin(origin, "en")
+        adv = localize_advisory(advisory, "en")
+        city = escape(d["city_name_en"])
+        power = power_view(orig, d)
+        pin = {"compatible": "Plug pins match", "partial": "Check socket type per venue", "adapter_needed": "Pin adapter required"}[power["pin_fit"]]
+        voltage = {
+            "compatible": "Nominal voltage matches.",
+            "voltage_mismatch": "Voltage differs from your origin. Do not plug in single-voltage appliances directly.",
+            "check_label": "Check your device input voltage label.",
+        }[power["electrical_fit"]]
+        us_advisory_text = escape(adv.get("us_title") or adv.get("us_label") or "Check official travel advisories")
+        us_advisory_url = adv.get("us_link") or US_ADVISORIES_URL
+        guide = get_city_guide(d["id"], "en")
+        guide_html = ""
+        if guide:
+            transfers = "".join(
+                f'<li><strong>{escape(t["airport"])}</strong>: {escape(t["mode"])}, {escape(t["duration"])}, {escape(t["fare"])}. {escape(t["note"])}</li>'
+                for t in guide["airport_transfers"]
+            )
+            prices = "".join(
+                f'<li><strong>{escape(p["item"])}</strong>: {escape(p["range"])} ({escape(p["basis"])})</li>'
+                for p in guide["price_anchors"]
+            )
+            pitfalls = "".join(
+                f'<li><strong>{escape(tip["when"])}</strong>: {escape(tip["tip"])}</li>'
+                for tip in guide["local_pitfalls"]
+            )
+            faqs = "".join(f'<dt>{escape(qa["q"])}</dt><dd>{escape(qa["a"])}</dd>' for qa in guide["faqs"])
+            guide_html = (
+                f'<section><h2>Airport Transfers and Local Prices ({escape(guide["as_of"])} reference)</h2>'
+                f'<ul>{transfers}</ul><ul>{prices}</ul><ul>{pitfalls}</ul></section>'
+                f'<section><h2>{city} Travel FAQ</h2><dl>{faqs}</dl></section>'
+            )
+        holidays_html = ""
+        if holidays:
+            holiday_items = []
+            for day in holidays:
+                date_str = day["date"] if not day.get("end_date") else f'{day["date"]}~{day["end_date"]}'
+                label = day.get("name") or day.get("localName") or ""
+                local_name = day.get("localName")
+                suffix = f" ({local_name})" if local_name and local_name != label else ""
+                holiday_items.append(
+                    f'<li><time datetime="{escape(day["date"])}">{escape(date_str)}</time> {escape(label)}{escape(suffix)}</li>'
+                )
+            holidays_html = f'<section><h2>Upcoming Local Holidays</h2><ul>{"".join(holiday_items)}</ul></section>'
+        flight_html = ""
+        if flight:
+            f_orig = flight["origin"]
+            f_dest = flight["destination"]
+            f_note = f'<p>{escape(f_dest["note"])}</p>' if f_dest.get("note") else ""
+            f_price_html = ""
+            f_price = flight.get("price") or {}
+            if f_price.get("state") == "available" and f_price.get("today_price"):
+                currency_code = str(f_price.get("currency", ""))
+                today_val = round_display_fare(int(f_price["today_price"]), currency_code)
+                typical_val = round_display_fare(int(f_price["typical_price"]), currency_code)
+                fare_str = f"${today_val:,}" if currency_code == "USD" else f"{today_val:,} {currency_code}"
+                typical_str = f"${typical_val:,}" if currency_code == "USD" else f"{typical_val:,} {currency_code}"
+                window = f_price.get("window_label") or "Round-trip"
+                f_price_html = (
+                    f'<p>{escape(str(window))} approx. {escape(fare_str)} '
+                    f'({escape(str(f_price.get("status_label", "")))}, '
+                    f'{escape(str(f_price.get("baseline_label", "Average")))} approx. {escape(typical_str)})</p>'
+                )
+            flight_html = (
+                f'<section><h2>Flight Prices</h2>'
+                f'<p>{escape(f_orig["code"])} ({escape(f_orig["label"])}) → {escape(f_dest["code"])} ({escape(f_dest["label"])})</p>'
+                f'{f_price_html}{f_note}'
+                f'<p>{link("Track dates on Google Flights", flight["google_flights_url"])}</p></section>'
+            )
+        return document_body(f'''
+            <nav aria-label="Breadcrumb">{link("Destinations", "/")} / <span aria-current="page">{city}</span></nav>
+            <h1>{city} Travel Briefing</h1>
+            <p>{escape(d["country_name_en"])}, {escape(d["timezone"])}, {escape(d["currency_code"])}</p>
+            <section><h2>Entry Requirements</h2>
+            <p>Check entry rules for your passport nationality directly with the destination government portal below.</p>
+            <ul><li>{link(d["entry_link_label"], d["entry_link_url"])}</li></ul></section>
+            <section><h2>Voltage and Plugs</h2><p>Local power: {escape(d["voltage"])}, Type {escape(" / ".join(d["plug_types"]))}.</p>
+            <p>From {escape(orig["name_en"])}: {pin}. {voltage} A pin adapter does not convert voltage.</p></section>
+            <section><h2>Travel Advisory and Safety</h2><p>{us_advisory_text}</p>
+            <p>{link("U.S. Department of State Travel Advisories", us_advisory_url)}</p>
+            <p>Practical local tips (separate from official government advisories)</p>
+            <ul>{''.join(f'<li>{escape(note)}</li>' for note in d["safety_notes"])}</ul></section>
+            {holidays_html}
+            {guide_html}
+            {flight_html}
+            <nav aria-label="Popular Destinations"><h2>Popular Destinations</h2>
+            {city_index((x for x in DESTINATIONS if x["popular"] and x["id"] != d["id"]), lang="en")}</nav>
+        ''', lang="en")
+
     city = escape(dest["city_name_ko"])
     entry = dest["entry_requirements"]
     entry_date = entry["verified_at"]
@@ -180,7 +322,7 @@ def city_body(
     current = escape(advisory["mofa_label"])
     if advisory["mofa_summary"]:
         current += f' — {escape(advisory["mofa_summary"])}'
-    guide = CITY_GUIDES.get(dest["id"])
+    guide = get_city_guide(dest["id"], "ko")
     guide_html = ""
     if guide:
         transfers = "".join(
@@ -262,13 +404,14 @@ def city_body(
     ''')
 
 
-def policy_body(page: dict) -> str:
+def policy_body(page: dict, lang: str = "ko") -> str:
     sections = []
     for item in page["sections"]:
         links = "".join(f'<li>{link(label, url)}</li>' for label, url in item["links"])
         sections.append(f'<section><h2>{escape(item["heading"])}</h2><p>{escape(item["text"])}</p>'
                         + (f'<ul>{links}</ul>' if links else '') + '</section>')
-    return document_body(f'{link("도시 브리핑으로 돌아가기", "/")}<h1>{escape(page["heading"])}</h1>{"".join(sections)}')
+    back_label = "Back to city briefings" if lang == "en" else "도시 브리핑으로 돌아가기"
+    return document_body(f'{link(back_label, "/")}<h1>{escape(page["heading"])}</h1>{"".join(sections)}', lang=lang)
 
 
 HEAD_START = "<!-- trip:head:start -->"
@@ -292,23 +435,27 @@ TRAVELPAYOUTS_DRIVE_SNIPPET = """<script nowprocket data-noptimize="1" data-cfas
 </script>"""
 
 
-def render_html(static_dir: Path, meta: dict, body: str) -> str:
+def render_html(static_dir: Path, meta: dict, body: str, *, lang: str = "ko") -> str:
     try:
         template = (static_dir / "index.html").read_text(encoding="utf-8")
     except FileNotFoundError:
         template = BARE_TEMPLATE  # Documents work without JS or a frontend build.
+    if lang == "en":
+        template = template.replace('<html lang="ko">', '<html lang="en">', 1)
     before, start, marked = template.partition(HEAD_START)
     _, end, after = marked.partition(HEAD_END)
     if not (start and end) or ROOT not in after:
         raise RuntimeError("Frontend index template does not match the public document build; rebuild frontend")
     title, description, canonical, og_type = (escape(meta[k]) for k in ("title", "description", "canonical", "og_type"))
     schema = json.dumps(meta["schema"], ensure_ascii=False).replace("<", "\\u003c")
+    site_name = SITE_ALT_NAME if lang == "en" else SITE_NAME
+    og_locale = "en_US" if lang == "en" else "ko_KR"
     head = f'''
     <title>{title}</title>
     <meta name="description" content="{description}">
     <link rel="canonical" href="{canonical}">
-    <meta property="og:site_name" content="{escape(SITE_NAME)}">
-    <meta property="og:locale" content="ko_KR">
+    <meta property="og:site_name" content="{escape(site_name)}">
+    <meta property="og:locale" content="{og_locale}">
     <meta property="og:title" content="{title}">
     <meta property="og:description" content="{description}">
     <meta property="og:url" content="{canonical}">

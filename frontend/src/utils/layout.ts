@@ -1,3 +1,5 @@
+import type { Lang } from "./i18n";
+
 export const MODULES = {
   clock: "두 도시 시계",
   currency: "환율 계산기",
@@ -11,14 +13,31 @@ export const MODULES = {
   guide: "공항 이동과 체감 물가",
 } as const;
 
+export const MODULES_EN: Record<ModuleId, string> = {
+  clock: "World Clock",
+  currency: "Currency Converter",
+  flights: "Flight Prices",
+  weather: "Weather & 7-Day Forecast",
+  entry: "Entry Requirements",
+  holidays: "Upcoming Holidays",
+  safety: "Travel Advisory & Safety",
+  living: "Power, Plugs & Local Info",
+  packing: "Packing Checklist",
+  guide: "Airport Transfers & Prices",
+};
+
+export function getModuleLabel(id: ModuleId, lang: Lang): string {
+  return lang === "en" ? MODULES_EN[id] : MODULES[id];
+}
+
 export type ModuleId = keyof typeof MODULES;
 export type ModuleLayout = { order: ModuleId[]; hidden: ModuleId[] };
 export const LAYOUT_KEY = "wingcraft_trip_layout_v1";
 export const DEFAULT_ORDER = Object.keys(MODULES) as ModuleId[];
-export const PRESETS: {name: string; order: ModuleId[]}[] = [
-  {name: "기본 추천", order: DEFAULT_ORDER},
-  {name: "출국 준비", order: ["entry", "safety", "flights", "weather", "holidays", "clock", "currency", "living", "packing", "guide"]},
-  {name: "현지 여행", order: ["clock", "currency", "weather", "safety", "holidays", "entry", "living", "packing", "guide", "flights"]},
+export const PRESETS: {name: string; name_en: string; order: ModuleId[]}[] = [
+  {name: "기본 추천", name_en: "Recommended", order: DEFAULT_ORDER},
+  {name: "출국 준비", name_en: "Pre-Trip", order: ["entry", "safety", "flights", "weather", "holidays", "clock", "currency", "living", "packing", "guide"]},
+  {name: "현지 여행", name_en: "On the Ground", order: ["clock", "currency", "weather", "safety", "holidays", "entry", "living", "packing", "guide", "flights"]},
 ];
 
 function migrateIds(value: unknown): ModuleId[] {

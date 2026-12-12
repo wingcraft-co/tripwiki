@@ -1,5 +1,6 @@
 import type { MouseEvent } from "react";
 import type { PageMeta } from "../types";
+import type { Lang } from "./i18n";
 
 export const POLICY_LINKS = {
   "/about": "서비스 소개",
@@ -7,6 +8,17 @@ export const POLICY_LINKS = {
   "/privacy": "개인정보처리방침",
   "/terms": "이용조건 및 제휴 안내",
 } as const;
+
+export const POLICY_LINKS_EN: Record<PolicyPath, string> = {
+  "/about": "About",
+  "/sources": "Data Sources",
+  "/privacy": "Privacy Policy",
+  "/terms": "Terms & Affiliates",
+};
+
+export function getPolicyLinks(lang: Lang): Record<PolicyPath, string> {
+  return lang === "en" ? POLICY_LINKS_EN : POLICY_LINKS;
+}
 
 export type PolicyPath = keyof typeof POLICY_LINKS;
 export type FollowLink = (event: MouseEvent<HTMLAnchorElement>) => boolean;
@@ -37,7 +49,8 @@ export function followLocalLink(event: MouseEvent<HTMLAnchorElement>, navigate: 
 }
 
 // Same metadata contract for the server document and client-side history entries.
-export function applyPageMeta(meta: PageMeta) {
+export function applyPageMeta(meta: PageMeta, lang: Lang = "ko") {
+  document.documentElement.lang = lang;
   document.title = meta.title;
   function update<T extends HTMLElement>(selector: string, create: () => T, apply: (element: T) => void) {
     const element = document.head.querySelector<T>(selector) ?? create();
@@ -51,6 +64,8 @@ export function applyPageMeta(meta: PageMeta) {
     });
   setMeta("name", "description", meta.description);
   setMeta("name", "twitter:card", "summary");
+  setMeta("property", "og:locale", lang === "en" ? "en_US" : "ko_KR");
+  setMeta("property", "og:site_name", lang === "en" ? "TripWiki" : "트립위키");
   setMeta("property", "og:title", meta.title);
   setMeta("property", "og:description", meta.description);
   setMeta("property", "og:url", meta.canonical);
