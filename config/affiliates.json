@@ -744,42 +744,159 @@
     ]
   },
   "travel_brands_disclosure": "아래 링크는 Travelpayouts 제휴 링크로, 예약이나 구매가 이루어지면 일정액의 수수료를 제공받을 수 있습니다.",
+  "travel_brands_disclosure_en": "Links below are Travelpayouts affiliate links. We may earn a commission when you book or purchase through them.",
   "travel_brands": [
     {
       "id": "klook",
       "brand": "Klook",
       "badge": "투어·입장권",
+      "badge_en": "Tours & Passes",
       "title": "{city} 투어, 입장권, 교통패스",
+      "title_en": "{city} Tours, Tickets & Rail Passes",
       "description": "Klook에서 {city} 액티비티와 교통패스를 찾아보세요.",
+      "description_en": "Compare top-rated {city} attractions, day trips, and transit passes on Klook.",
       "cta": "Klook에서 찾기",
+      "cta_en": "Explore on Klook",
       "url": "https://klook.tpx.lv/hOlFPQeR"
     },
     {
       "id": "airalo",
       "brand": "Airalo",
       "badge": "eSIM",
+      "badge_en": "Travel eSIM",
       "title": "{country} 데이터 eSIM",
+      "title_en": "{country} Travel eSIM Data",
       "description": "Airalo에서 {country} 요금제를 골라 출국 전에 설치해 두세요.",
+      "description_en": "Install a {country} eSIM in minutes before you fly and connect as soon as you land.",
       "cta": "Airalo에서 보기",
+      "cta_en": "View eSIM Plans",
       "url": "https://airalo.tpx.lv/LG2eYg6w"
     },
     {
       "id": "kiwitaxi",
       "brand": "Kiwitaxi",
       "badge": "공항 픽업",
+      "badge_en": "Airport Transfer",
       "title": "{airport} 공항 픽업",
+      "title_en": "{airport} Private Transfer",
       "description": "Kiwitaxi에서 도착 시간에 맞춘 공항과 숙소 사이 픽업을 미리 예약하세요.",
+      "description_en": "Pre-book a fixed-price driver from the airport straight to your hotel on Kiwitaxi.",
       "cta": "Kiwitaxi에서 예약",
+      "cta_en": "Book Transfer",
       "url": "https://kiwitaxi.tpx.lv/PKiJIaOi"
     },
     {
       "id": "aviasales",
       "brand": "Aviasales",
       "badge": "항공권",
+      "badge_en": "Flights",
       "title": "{city} 항공권 최저가 비교",
+      "title_en": "Compare Flights to {city}",
       "description": "Aviasales에서 여러 항공사와 여행사 운임을 한 번에 비교하세요.",
+      "description_en": "Search airlines and travel agencies together to find low round-trip fares to {city}.",
       "cta": "Aviasales에서 비교",
+      "cta_en": "Compare Fares",
       "url": "https://aviasales.tpx.lv/siuoEosX"
+    }
+  ],
+  "amazon_associate_tag": "",
+  "amazon_disclosure_en": "As an Amazon Associate, we may earn from qualifying purchases.",
+  "global_gear_items": [
+    {
+      "id": "multi-adapter",
+      "name": "Universal Travel Power Adapter (USB-C PD)",
+      "reason": "Covers US, UK, EU, Australia, and Asia outlets with fast USB-C charging in one block",
+      "tag_label": "Power & Plug",
+      "price_hint": "~$25",
+      "icon": "plug",
+      "tags": ["adapter"],
+      "priority": 9,
+      "amazon_query": "universal travel power adapter usb c pd",
+      "url": ""
+    },
+    {
+      "id": "powerbank-flight",
+      "name": "Airline-Approved 10,000mAh Power Bank",
+      "reason": "Keep maps, transit passes, and translation apps charged all day (TSA carry-on safe)",
+      "tag_label": "Carry-on OK",
+      "price_hint": "~$25",
+      "icon": "battery",
+      "tags": ["powerbank", "esim"],
+      "priority": 7,
+      "amazon_query": "10000mah slim usb c power bank travel",
+      "url": ""
+    },
+    {
+      "id": "anti-theft-bag",
+      "name": "Anti-Theft Crossbody Bag & Phone Tether",
+      "reason": "Locking zippers and front-carry fit for crowded metro lines and tourist hubs",
+      "tag_label": "Pickpocket Defense",
+      "price_hint": "~$35",
+      "icon": "shield",
+      "tags": ["pickpocket"],
+      "priority": 8,
+      "amazon_query": "anti theft travel crossbody bag rfid",
+      "url": ""
+    },
+    {
+      "id": "compact-umbrella",
+      "name": "Ultralight Compact Travel Umbrella (UV + Rain)",
+      "reason": "Pocket-sized protection against sudden downpours and harsh midday sun",
+      "tag_label": "Rain & Sun",
+      "price_hint": "~$20",
+      "icon": "umbrella",
+      "tags": ["umbrella", "sun"],
+      "priority": 6,
+      "amazon_query": "compact ultralight travel umbrella uv windproof",
+      "url": ""
+    },
+    {
+      "id": "neck-pillow",
+      "name": "Memory Foam Travel Neck Pillow & Sleep Mask",
+      "reason": "Essential support for overnight and long-haul international flights",
+      "tag_label": "Long-Haul Flight",
+      "price_hint": "~$25",
+      "icon": "plane",
+      "tags": ["long_flight"],
+      "priority": 7,
+      "amazon_query": "memory foam travel neck pillow sleep mask",
+      "url": ""
+    },
+    {
+      "id": "luggage-scale",
+      "name": "Digital Hanging Luggage Scale",
+      "reason": "Avoid overweight baggage fees before heading to the airport",
+      "tag_label": "Airport Essential",
+      "price_hint": "~$12",
+      "icon": "scale",
+      "tags": ["scale", "long_flight"],
+      "priority": 6,
+      "amazon_query": "digital travel luggage scale",
+      "url": ""
+    },
+    {
+      "id": "waterproof-pouch",
+      "name": "Waterproof Phone Pouch & TSA 100ml Bottle Set",
+      "reason": "Protects phones at beaches/snorkeling and meets 3-1-1 carry-on liquid rules",
+      "tag_label": "Beach & Carry-on",
+      "price_hint": "~$15",
+      "icon": "waves",
+      "tags": ["waterproof", "sun"],
+      "priority": 5,
+      "amazon_query": "waterproof phone pouch travel tsa bottles",
+      "url": ""
+    },
+    {
+      "id": "shower-filter",
+      "name": "Portable Travel Shower Water Filter",
+      "reason": "Helps reduce hard-water minerals and sediment in destinations with mineral-rich water",
+      "tag_label": "Water Quality",
+      "price_hint": "~$20",
+      "icon": "droplets",
+      "tags": ["water_filter"],
+      "priority": 5,
+      "amazon_query": "portable travel shower head filter",
+      "url": ""
     }
   ]
 }

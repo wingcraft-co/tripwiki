@@ -16,7 +16,8 @@
 | ads.txt | `tripwiki.wingcraft.co/ads.txt`, `wingcraft.co/ads.txt` 모두 404 | AdSense 승인 후 **루트 도메인** `wingcraft.co/ads.txt`에 판매자 레코드 게시. 이 서비스의 `ADS_TXT_CONTENT`도 같은 값으로 설정 | #1, #6 |
 | 방문 분석 | GA4·Microsoft Clarity 연결 코드 반영(#21). `GA4_MEASUREMENT_ID`·`CLARITY_PROJECT_ID` 미설정이면 스크립트를 불러오지 않음 | GA4 웹 스트림 측정 ID와 Clarity 프로젝트 ID를 만들어 `.env`에 추가 → `docker compose up -d` → `/api/bootstrap`의 `analytics` 확인 | #21 |
 | 검색 등록 | 신규 도메인 미등록 | Google Search Console, 네이버 서치어드바이저에 `tripwiki.wingcraft.co` 등록, `sitemap.xml` 제출 | #6 |
-| 쿠팡 파트너스 링크 | ~~링크 대기 상품 6개~~ 2026-11-30 연결 완료 (PR #15) | 새 상품은 `gear_items`에 추가하고 `url`이 비어 있으면 자동으로 숨겨집니다. 파일을 교체했다면 `docker compose restart` (README 참고) | 나라별 필수템 |
+| 쿠팡 파트너스 링크 | ~~링크 대기 상품 6개~~ 2026-11-30 연결 완료 (PR #15). `lang=ko` 국내 방문자에게만 노출 | 새 상품은 `gear_items`에 추가하고 `url`이 비어 있으면 자동으로 숨겨집니다. 파일을 교체했다면 `docker compose restart` (README 참고) | 나라별 필수템, #48 |
+| 영문화·해외 방문자 수익화 | 자동 언어 감지(`ko*` → 한국어, 그 외 → 영어) 및 글로벌 수익화 적용(#48). 영문 화면에서는 쿠팡 파트너스를 숨기고 Travelpayouts(Airalo·Klook·Kiwitaxi·Aviasales)를 전면 배치하며, 미국 출발 항공권 시세(`FLIGHT_SYNC_ORIGINS=KR,US`)를 자동 수집 | 1) Amazon Associates 가입 후 `config/affiliates.json`의 `amazon_associate_tag`(또는 `global_gear_items[].url`) 입력 시 영문 준비물 링크 무재빌드 활성화<br>2) 미국·글로벌 트래픽은 AdSense RPM이 국내 대비 3~5배 높으므로 AdSense 승인 + 글로벌 CMP 연동 우선 검토<br>3) Travelpayouts에서 승인 대기 중인 Booking.com·Trip.com·Agoda·GetYourGuide·DiscoverCars 및 여행자보험(SafetyWing/Ekta) 확장 | #6, #48 |
 | 홈서버 배포 방식 | CI가 GHCR(`ghcr.io/wingcraft-co/tripwiki`)에 이미지를 게시(`.github/workflows/ci.yml`). 서버의 `home-deployer` 설치·초기화 후 5분마다 자동 배포 | `linux-server-setting/deployer/README.md` 절차대로 서버에 `home-deployer` 1회 설치 후 `home-deployer init trip <현재 SHA>` 실행 | #1 |
 
 ### 키 적용 절차

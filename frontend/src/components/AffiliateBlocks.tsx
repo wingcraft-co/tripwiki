@@ -1,4 +1,5 @@
 import type { CountryPick, CoupangBannerConfig, TravelBrand, TravelPartner } from "../types";
+import type { Lang } from "../utils/i18n";
 import { CountryFlag } from "./CountryFlag";
 import { trackEvent } from "../utils/analytics";
 
@@ -17,22 +18,27 @@ export function TravelPartnersStrip({
   partners,
   disclosure,
   cityId,
+  lang = "ko",
 }: {
   partners: TravelPartner[];
   disclosure?: string;
   cityId: string;
+  lang?: Lang;
 }) {
+  const en = lang === "en";
   const valid = partners.filter((p) => safeHttps(p.url));
   if (!valid.length) return null;
 
   return (
-    <aside className="tb-partners-strip" aria-label="출국 전 추천 준비물 제휴">
+    <aside className="tb-partners-strip" aria-label={en ? "Recommended travel partners" : "출국 전 추천 준비물 제휴"}>
       <div className="tb-partners-head">
-        <span className="tb-partners-title">출국 전 자주 찾는 준비물</span>
+        <span className="tb-partners-title">{en ? "Trip Essentials & Bookings" : "출국 전 자주 찾는 준비물"}</span>
         <span className="tb-label tb-partners-disclosure" data-disclosure>
           {cleanCopy(
             disclosure ||
-              "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다."
+              (en
+                ? "Affiliate links below: we may earn a commission when you book through them."
+                : "이 포스팅은 쿠팡 파트너스 활동의 일환으로, 이에 따른 일정액의 수수료를 제공받습니다.")
           )}
         </span>
       </div>
@@ -48,6 +54,8 @@ export function TravelPartnersStrip({
               trackEvent("affiliate_outbound_click", {
                 city: cityId,
                 offer_id: `strip-${p.id}`,
+                affiliate_network: p.network || (en ? "travelpayouts" : "coupang"),
+                lang,
               })
             }
           >
@@ -56,7 +64,7 @@ export function TravelPartnersStrip({
               <h3>{cleanCopy(p.title)}</h3>
               <p>{cleanCopy(p.description)}</p>
             </div>
-            <span className="tb-partner-cta">{cleanCopy(p.cta || "쿠팡에서 보기")} ↗</span>
+            <span className="tb-partner-cta">{cleanCopy(p.cta || (en ? "View offer" : "쿠팡에서 보기"))} ↗</span>
           </a>
         ))}
       </div>
@@ -140,12 +148,25 @@ export function CountryPicksStrip({
               target="_blank"
               rel="sponsored noopener noreferrer"
               className="tb-country-pick"
-              onClick={() => trackEvent("affiliate_outbound_click", { city: cityId, offer_id: `country-${p.id}`, rank: index + 1 })}
+              onClick={() =>
+                trackEvent("affiliate_outbound_click", {
+                  city: cityId,
+                  offer_id: `country-${p.id}`,
+                  rank: index + 1,
+                  affiliate_network: "coupang",
+                  lang: "ko",
+                })
+              }
             >
-              <span className="tb-country-pick-rank" aria-hidden="true">{index + 1}</span>
+              <span className="tb-country-pick-rank" aria-hidden="true">
+                {index + 1}
+              </span>
               <strong className="tb-country-pick-hook">{cleanCopy(p.hook)}</strong>
               <span className="tb-country-pick-why">{cleanCopy(p.why)}</span>
-              <span className="tb-country-pick-item">{cleanCopy(p.name)}{p.price_hint ? <small> {p.price_hint}</small> : null}</span>
+              <span className="tb-country-pick-item">
+                {cleanCopy(p.name)}
+                {p.price_hint ? <small> {p.price_hint}</small> : null}
+              </span>
               <span className="tb-partner-cta">쿠팡에서 보기 ↗</span>
             </a>
           </li>
@@ -155,26 +176,34 @@ export function CountryPicksStrip({
   );
 }
 
-/** Travelpayouts brand booking cards for the destination ("다음은 예약"), each a sponsored link. */
+/** Travelpayouts brand booking cards for the destination, each a sponsored link. */
 export function TravelBrandsStrip({
   brands,
   cityName,
   cityId,
   disclosure,
+  lang = "ko",
 }: {
   brands: TravelBrand[];
   cityName: string;
   cityId: string;
   disclosure?: string;
+  lang?: Lang;
 }) {
+  const en = lang === "en";
   const valid = brands.filter((b) => safeHttps(b.url));
   if (!valid.length) return null;
   return (
-    <aside className="tb-partners-strip tb-brands-strip" aria-label={`${cityName} 여행 예약 제휴`}>
+    <aside className="tb-partners-strip tb-brands-strip" aria-label={en ? `Book your ${cityName} trip` : `${cityName} 여행 예약 제휴`}>
       <div className="tb-partners-head">
-        <span className="tb-partners-title">{cityName} 여행 예약</span>
+        <span className="tb-partners-title">{en ? `Book ${cityName} Travel` : `${cityName} 여행 예약`}</span>
         <span className="tb-label tb-partners-disclosure" data-disclosure>
-          {cleanCopy(disclosure || "아래 링크는 Travelpayouts 제휴 링크로, 예약이나 구매가 이루어지면 일정액의 수수료를 제공받을 수 있습니다.")}
+          {cleanCopy(
+            disclosure ||
+              (en
+                ? "Links below are Travelpayouts affiliate links. We may earn a commission when you book through them."
+                : "아래 링크는 Travelpayouts 제휴 링크로, 예약이나 구매가 이루어지면 일정액의 수수료를 제공받을 수 있습니다.")
+          )}
         </span>
       </div>
       <div className="tb-partners-grid tb-brands-grid">
@@ -185,7 +214,14 @@ export function TravelBrandsStrip({
             target="_blank"
             rel="sponsored noopener noreferrer"
             className="tb-partner-card"
-            onClick={() => trackEvent("affiliate_outbound_click", { city: cityId, offer_id: `brand-${b.id}` })}
+            onClick={() =>
+              trackEvent("affiliate_outbound_click", {
+                city: cityId,
+                offer_id: `brand-${b.id}`,
+                affiliate_network: b.network || "travelpayouts",
+                lang,
+              })
+            }
           >
             <div>
               <span className="tb-partner-badge">{cleanCopy(b.badge)}</span>

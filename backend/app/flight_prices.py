@@ -75,10 +75,20 @@ def near_departure_months(today: date) -> list[str]:
     return months
 
 
-def window_month_label(today: date, stay_label: str) -> str:
-    """Human-readable departure + stay label, e.g. '12~1월 출발, 2~5박 왕복'."""
+_MONTH_ABBR_EN = ("", "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+
+
+def window_month_label(today: date, stay_label: str, *, lang: str = "ko") -> str:
+    """Human-readable departure + stay label, e.g. '12~1월 출발, 2~5박 왕복' or 'Dec–Jan depart, 2–5 nights RT'."""
     start = today + timedelta(days=NEAR_MIN_LEAD_DAYS)
     end = today + timedelta(days=NEAR_MAX_LEAD_DAYS)
+    if lang == "en":
+        stay_en = stay_label.replace("박", " nights").replace("~", "-")
+        if start.month == end.month:
+            month_part = f"{_MONTH_ABBR_EN[start.month]} depart"
+        else:
+            month_part = f"{_MONTH_ABBR_EN[start.month]}-{_MONTH_ABBR_EN[end.month]} depart"
+        return f"{month_part}, {stay_en} RT"
     if start.month == end.month:
         month_part = f"{start.month}월 출발"
     else:
@@ -403,6 +413,7 @@ def build_flight_price_view(
     marker: str | None = None,
     today: str | None = None,
     country_code: str | None = None,
+    lang: str = "ko",
 ) -> dict[str, Any]:
     """Build API payload for the flight price & market-gauge module.
 
@@ -460,33 +471,33 @@ def build_flight_price_view(
         typical_price = round(median(valid_history))
         baseline_kind = "history_days"
         baseline_count = len(valid_history)
-        baseline_label = f"최근 {baseline_count}일 평균 시세"
+        baseline_label = f"Last {baseline_count}-day avg" if lang == "en" else f"최근 {baseline_count}일 평균 시세"
     elif annual_p75 > 0:
         typical_price = annual_p75
         baseline_kind = "annual_p75"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "연간 평균 시세"
+        baseline_label = "Annual avg" if lang == "en" else "연간 평균 시세"
     elif annual_p25 > 0 and p75_val <= 0:
         typical_price = annual_p25
         baseline_kind = "annual_p25"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "연간 평균 시세"
+        baseline_label = "Annual avg" if lang == "en" else "연간 평균 시세"
     else:
         typical_price = int(latest.get("median_price") or today_price)
         baseline_kind = "upcoming_samples"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "향후 일정 평균 시세"
+        baseline_label = "Upcoming avg" if lang == "en" else "향후 일정 평균 시세"
 
     diff_pct = round(((today_price - typical_price) / typical_price) * 100) if typical_price > 0 else 0
     if diff_pct <= LOW_THRESHOLD_PCT:
         status = "low"
-        status_label = f"평균보다 {abs(diff_pct)}% 저렴"
+        status_label = f"{abs(diff_pct)}% below avg" if lang == "en" else f"평균보다 {abs(diff_pct)}% 저렴"
     elif diff_pct >= HIGH_THRESHOLD_PCT:
         status = "high"
-        status_label = f"평균보다 {diff_pct}% 비쌈"
+        status_label = f"{diff_pct}% above avg" if lang == "en" else f"평균보다 {diff_pct}% 비쌈"
     else:
         status = "typical"
-        status_label = "평균 수준"
+        status_label = "Typical price" if lang == "en" else "평균 수준"
 
     direct_min = latest.get("direct_min_price")
     direct_min_int = int(direct_min) if isinstance(direct_min, int) and direct_min > 0 else None
@@ -505,10 +516,14 @@ def build_flight_price_view(
         valid_depart_iso, valid_return_iso = None, None
 
     window_label = latest.get("window_label")
-    if not window_label and country_code:
+    if lang == "en":
+        obs_date = _parse_iso_date(latest.get("observed_date")) or today_obj
+        _, _, stay_label = stay_band_for_country(country_code)
+        window_label = window_month_label(obs_date, stay_label, lang="en")
+    elif not window_label and country_code:
         _, _, stay_label = stay_band_for_country(country_code)
         obs_date = _parse_iso_date(latest.get("observed_date")) or today_obj
-        window_label = window_month_label(obs_date, stay_label)
+        window_label = window_month_label(obs_date, stay_label, lang="ko")
 
     return {
         "state": "available",

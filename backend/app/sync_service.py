@@ -21,13 +21,24 @@ from .flight_prices import (
     near_departure_months,
     summarize_realistic_offers,
 )
-from .seed_data import DESTINATIONS
+from .seed_data import DESTINATIONS, ORIGIN_MAP
 
 logger = logging.getLogger("trip.sync")
 
 _sync_lock = asyncio.Lock()
 
 USER_AGENT = "TripWikiBot/1.0 (+https://tripwiki.wingcraft.co)"
+
+
+def flight_sync_origins() -> list[str]:
+    """Origin country codes for daily flight price collection (default: KR,US)."""
+    raw = os.environ.get("FLIGHT_SYNC_ORIGINS", "KR,US")
+    origins: list[str] = []
+    for part in raw.split(","):
+        code = part.strip().upper()
+        if code in ORIGIN_MAP and code in ORIGIN_AIRPORTS and code not in origins:
+            origins.append(code)
+    return origins or ["KR"]
 
 
 def _open_meteo_endpoint(kind: str) -> tuple[str, dict[str, str]]:
@@ -307,20 +318,14 @@ async def fetch_flight_prices(
     if not token:
         return 0
 
-    origin_code = ORIGIN_AIRPORTS["KR"]["code"]
-    currency = "KRW"
+    origins = flight_sync_origins()
     today = datetime.now(ZoneInfo("Asia/Seoul")).date()
     observed_date = today.isoformat()
     months = near_departure_months(today)
 
-    # Map each unique destination airport code to its country code for regional stay-length bands.
-    code_to_country: dict[str, str] = {}
-    for dest in DESTINATIONS:
-        airport = DEST_AIRPORTS.get(dest["id"])
-        if airport and airport["code"] != origin_code:
-            code_to_country.setdefault(airport["code"], dest["country_code"])
-
     async def _query(
+        origin_code: str,
+        currency: str,
         dest_code: str,
         departure_at: str | None,
         *,
@@ -359,13 +364,13 @@ async def fetch_flight_prices(
         rows = payload.get("data")
         return rows if isinstance(rows, list) else []
 
-    async def _one(dest_code: str, country_code: str) -> bool:
+    async def _one(origin_code: str, currency: str, dest_code: str, country_code: str) -> bool:
         async with sem:
             try:
                 direct_near: list[Any] = []
                 for ym in months:
-                    direct_near.extend(await _query(dest_code, ym, direct=True))
-                direct_annual = await _query(dest_code, None, direct=True)
+                    direct_near.extend(await _query(origin_code, currency, dest_code, ym, direct=True))
+                direct_annual = await _query(origin_code, currency, dest_code, None, direct=True)
                 summary = summarize_realistic_offers(
                     direct_near,
                     direct_annual,
@@ -377,8 +382,8 @@ async def fetch_flight_prices(
                 if not summary or summary.get("near_sample_count", 0) < MIN_BAND_SAMPLES:
                     all_near: list[Any] = list(direct_near)
                     for ym in months:
-                        all_near.extend(await _query(dest_code, ym, direct=False))
-                    all_annual = [*direct_annual, *(await _query(dest_code, None, direct=False))]
+                        all_near.extend(await _query(origin_code, currency, dest_code, ym, direct=False))
+                    all_annual = [*direct_annual, *(await _query(origin_code, currency, dest_code, None, direct=False))]
                     summary = summarize_realistic_offers(
                         all_near,
                         all_annual,
@@ -387,7 +392,7 @@ async def fetch_flight_prices(
                         prefer_direct=True,
                     )
                 if not summary:
-                    logger.info("Flight price empty for %s->%s", origin_code, dest_code)
+                    logger.info("Flight price empty for %s->%s (%s)", origin_code, dest_code, currency)
                     return False
                 db.upsert_flight_price_snapshot(
                     origin_code, dest_code, currency, observed_date, summary
@@ -395,13 +400,23 @@ async def fetch_flight_prices(
                 return True
             except (httpx.HTTPError, ValueError, TypeError, KeyError):
                 # Never log request/exception details that could carry headers.
-                logger.warning("Flight price fetch failed for %s->%s", origin_code, dest_code)
+                logger.warning("Flight price fetch failed for %s->%s (%s)", origin_code, dest_code, currency)
                 return False
 
-    results = await asyncio.gather(
-        *(_one(code, country) for code, country in sorted(code_to_country.items()))
-    )
-    return sum(1 for ok in results if ok)
+    total_ok = 0
+    for origin_key in origins:
+        origin_code = ORIGIN_AIRPORTS[origin_key]["code"]
+        currency = ORIGIN_MAP[origin_key]["currency_code"]
+        code_to_country: dict[str, str] = {}
+        for dest in DESTINATIONS:
+            airport = DEST_AIRPORTS.get(dest["id"])
+            if airport and airport["code"] != origin_code:
+                code_to_country.setdefault(airport["code"], dest["country_code"])
+        results = await asyncio.gather(
+            *(_one(origin_code, currency, code, country) for code, country in sorted(code_to_country.items()))
+        )
+        total_ok += sum(1 for ok in results if ok)
+    return total_ok
 
 
 async def sync_all_data(trigger_type: str = "scheduled") -> dict[str, Any]:
@@ -437,11 +452,15 @@ async def sync_all_data(trigger_type: str = "scheduled") -> dict[str, Any]:
             holidays_ok = await fetch_public_holidays(client, sem)
             flights_ok = await fetch_flight_prices(client, sem)
 
-        flights_total = len({
-            info["code"]
-            for info in DEST_AIRPORTS.values()
-            if info["code"] != ORIGIN_AIRPORTS["KR"]["code"]
-        })
+        origins = flight_sync_origins()
+        flights_total = sum(
+            len({
+                info["code"]
+                for info in DEST_AIRPORTS.values()
+                if info["code"] != ORIGIN_AIRPORTS[origin_key]["code"]
+            })
+            for origin_key in origins
+        )
         status = "success" if (weather_ok > 0 and fx_ok) else "partial"
         db.finish_sync_log(
             log_id=log_id,
@@ -450,6 +469,8 @@ async def sync_all_data(trigger_type: str = "scheduled") -> dict[str, Any]:
             fx_ok=fx_ok,
             advisories_ok=advisories_ok,
             holidays_ok=holidays_ok,
+            flights_ok=flights_ok,
+            flight_origins=",".join(origins),
             error_summary=", ".join(errors) if errors else None,
         )
         logger.info(

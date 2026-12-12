@@ -4,11 +4,13 @@ export interface OriginCountry {
   name_ko: string;
   name_en: string;
   city_ko: string;
+  city_en?: string;
   flag: string;
   timezone: string;
   currency_code: string;
   currency_symbol: string;
   currency_name_ko: string;
+  currency_name_en?: string;
   voltage: number;
   plug_types: string[];
 }
@@ -22,6 +24,7 @@ export interface DestinationCompact {
   city_name_en: string;
   flag: string;
   region: string;
+  region_en?: string;
   popular: boolean;
   timezone: string;
   currency_code: string;
@@ -40,6 +43,7 @@ export interface DestinationDetail {
   city_name_en: string;
   flag: string;
   region: string;
+  region_en?: string;
   popular: boolean;
   lat: number;
   lon: number;
@@ -133,9 +137,11 @@ interface AdvisoryFeed {
 export interface TravelAdvisory {
   mofa_state: string;
   mofa_label: string;
+  mofa_label_en?: string;
   mofa_feed: AdvisoryFeed;
   mofa_special_feed: AdvisoryFeed;
   us_state: string;
+  us_label?: string;
   country_code: string;
   fetched_at: string | null;
   us_level: number | null;
@@ -239,6 +245,7 @@ export interface GearItem {
   icon: string;
   tags: string[];
   url: string;
+  network?: string;
 }
 
 /** Country-specific must-have item with a destination hook (Coupang Partners link). */
@@ -260,6 +267,7 @@ export interface TravelBrand {
   description: string;
   cta: string;
   url: string;
+  network?: string;
 }
 
 export interface TravelPartner {
@@ -270,6 +278,7 @@ export interface TravelPartner {
   cta: string;
   url: string;
   accent: string;
+  network?: string;
 }
 
 export interface CoupangBannerConfig {
@@ -336,6 +345,8 @@ export interface TripRefreshResponse {
 }
 
 export interface BootstrapResponse {
+  lang?: 'ko' | 'en';
+  monetization_mode?: 'kr_hybrid' | 'global';
   page_meta: PageMeta;
   origins: OriginCountry[];
   destinations: DestinationCompact[];
@@ -361,6 +372,8 @@ export interface BootstrapResponse {
 }
 
 export interface TripBriefingResponse {
+  lang?: 'ko' | 'en';
+  monetization_mode?: 'kr_hybrid' | 'global';
   page_meta: PageMeta;
   origin: OriginCountry;
   destination: DestinationDetail;
@@ -379,11 +392,13 @@ export interface TripBriefingResponse {
   holidays_source?: HolidaySource | null;
   city_guide: CityGuide | null;
   recommended_gear: GearItem[];
+  gear_disclosure?: string;
   country_picks: CountryPick[];
   travel_brands: TravelBrand[];
   travel_brands_disclosure: string;
   coupang_disclosure: string;
   travel_partners: TravelPartner[];
+  travel_partners_disclosure?: string;
   last_sync_at: string | null;
   freshness?: DataFreshness;
 }

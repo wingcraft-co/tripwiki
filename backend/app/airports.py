@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import urlencode
 
 from .flight_prices import default_search_dates
+from .i18n import DEST_AIRPORTS_EN, ORIGIN_AIRPORTS_EN
 
 # Destination id -> IATA city/airport code, Korean label, optional caveat.
 DEST_AIRPORTS: dict[str, dict[str, str]] = {
@@ -82,11 +83,14 @@ def google_flights_url(
     currency: str,
     depart_date: str | None = None,
     return_date: str | None = None,
+    *,
+    lang: str = "ko",
 ) -> str:
     q = f"Flights to {dest_code} from {origin_code}"
     if depart_date and return_date:
         q += f" on {depart_date} through {return_date}"
-    query = urlencode({"q": q, "hl": "ko", "curr": currency})
+    hl = "en" if lang == "en" else "ko"
+    query = urlencode({"q": q, "hl": hl, "curr": currency})
     return f"https://www.google.com/travel/flights?{query}"
 
 
@@ -97,10 +101,13 @@ def flight_search(
     depart_date: str | None = None,
     return_date: str | None = None,
     today: date | None = None,
+    lang: str = "ko",
 ) -> dict[str, Any] | None:
     """Route summary plus tracking link with realistic near-term dates, or None for same city."""
-    to = DEST_AIRPORTS.get(dest["id"])
-    frm = ORIGIN_AIRPORTS.get(origin["code"])
+    to_map = DEST_AIRPORTS_EN if lang == "en" else DEST_AIRPORTS
+    from_map = ORIGIN_AIRPORTS_EN if lang == "en" else ORIGIN_AIRPORTS
+    to = to_map.get(dest["id"]) or DEST_AIRPORTS.get(dest["id"])
+    frm = from_map.get(origin["code"]) or ORIGIN_AIRPORTS.get(origin["code"])
     if not to or not frm or to["code"] == frm["code"]:
         return None
     if not (depart_date and return_date):
@@ -114,5 +121,6 @@ def flight_search(
             origin["currency_code"],
             depart_date=depart_date,
             return_date=return_date,
+            lang=lang,
         ),
     }

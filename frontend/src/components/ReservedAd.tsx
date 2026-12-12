@@ -1,5 +1,15 @@
 // Structural reservation only. Load no ad scripts before inventory and consent are integrated.
-export function ReservedAd({ client, slot }: {client?: string; slot?: string}) {
+import type { Lang } from "../utils/i18n";
+
+export function ReservedAd({ client, slot, lang = "ko" }: { client?: string; slot?: string; lang?: Lang }) {
   if (!client?.trim() || !slot?.trim()) return null;
-  return <aside className="tb-ad" aria-label="광고"><div className="tb-ad-inner"><span className="tb-label">광고</span><div className="tb-ad-box" aria-hidden="true" /></div></aside>;
+  const label = lang === "en" ? "Advertisement" : "광고";
+  return (
+    <aside className="tb-ad" aria-label={label}>
+      <div className="tb-ad-inner">
+        <span className="tb-label">{label}</span>
+        <div className="tb-ad-box" aria-hidden="true" />
+      </div>
+    </aside>
+  );
 }

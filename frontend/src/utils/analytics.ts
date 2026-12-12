@@ -12,7 +12,8 @@ export type TripEventName =
   | "affiliate_rec_toggle"
   | "affiliate_outbound_click"
   | "faq_toggle"
-  | "realtime_refresh";
+  | "realtime_refresh"
+  | "language_change";
 
 export interface AnalyticsConfig {
   ga4_measurement_id: string | null;

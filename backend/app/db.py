@@ -124,8 +124,13 @@ def init_db() -> None:
                 fx_ok INTEGER DEFAULT 0,
                 advisories_ok INTEGER DEFAULT 0,
                 holidays_ok INTEGER DEFAULT 0,
+                flights_ok INTEGER DEFAULT 0,
+                flight_origins TEXT,
                 error_summary TEXT
             );
+
+            CREATE INDEX IF NOT EXISTS idx_flight_price_lookup
+                ON flight_price_history (origin_code, dest_code, currency, observed_date DESC);
             """
         )
 
@@ -145,6 +150,12 @@ def init_db() -> None:
             conn.execute("ALTER TABLE flight_price_history ADD COLUMN sample_depart_date TEXT")
         if 'sample_return_date' not in flight_cols:
             conn.execute("ALTER TABLE flight_price_history ADD COLUMN sample_return_date TEXT")
+
+        sync_cols = {r['name'] for r in conn.execute('PRAGMA table_info(sync_logs)')}
+        if 'flights_ok' not in sync_cols:
+            conn.execute("ALTER TABLE sync_logs ADD COLUMN flights_ok INTEGER DEFAULT 0")
+        if 'flight_origins' not in sync_cols:
+            conn.execute("ALTER TABLE sync_logs ADD COLUMN flight_origins TEXT")
 
 
 def utc_now_iso() -> str:
@@ -384,6 +395,8 @@ def finish_sync_log(
     advisories_ok: int,
     holidays_ok: int,
     error_summary: str | None = None,
+    flights_ok: int = 0,
+    flight_origins: str | None = None,
 ) -> None:
     with get_conn() as conn:
         conn.execute(
@@ -395,6 +408,8 @@ def finish_sync_log(
                 fx_ok = ?,
                 advisories_ok = ?,
                 holidays_ok = ?,
+                flights_ok = ?,
+                flight_origins = ?,
                 error_summary = ?
             WHERE id = ?
             """,
@@ -405,6 +420,8 @@ def finish_sync_log(
                 1 if fx_ok else 0,
                 advisories_ok,
                 holidays_ok,
+                flights_ok,
+                flight_origins,
                 error_summary,
                 log_id,
             ),
