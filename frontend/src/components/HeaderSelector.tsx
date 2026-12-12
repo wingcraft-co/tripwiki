@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Globe, PanelsTopLeft, Pause, Play, Search, Star, X } from "lucide-react";
+import { PanelsTopLeft, Pause, Play, Search, Star, X } from "lucide-react";
 import type { DestinationCompact } from "../types";
 import { BRAND_TAGLINE, BRAND_TAGLINE_EN } from "../config/brand";
 import { cityName, countryName, regionName, type Lang } from "../utils/i18n";
@@ -92,16 +92,24 @@ export function HeaderSelector({
             ) : (
               <span className="tb-header-tagline">{en ? BRAND_TAGLINE_EN : BRAND_TAGLINE}</span>
             )}
-            <button
-              type="button"
-              className="tb-lang-toggle"
-              aria-label={en ? "Switch language to Korean" : "영어로 언어 전환"}
-              title={en ? "한국어로 전환" : "Switch to English"}
-              onClick={() => onChangeLang(en ? "ko" : "en")}
-            >
-              <Globe size={15} aria-hidden="true" />
-              <span>{en ? "KO" : "EN"}</span>
-            </button>
+            <div className="tb-lang-toggle" role="group" aria-label={en ? "Language" : "언어 선택"}>
+              <button
+                type="button"
+                aria-pressed={lang === "ko"}
+                aria-label="한국어"
+                onClick={() => onChangeLang("ko")}
+              >
+                KO
+              </button>
+              <button
+                type="button"
+                aria-pressed={lang === "en"}
+                aria-label="English"
+                onClick={() => onChangeLang("en")}
+              >
+                EN
+              </button>
+            </div>
           </div>
         </div>
         {current && (

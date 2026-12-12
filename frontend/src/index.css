@@ -35,8 +35,10 @@ input[type=checkbox]{accent-color:var(--tb-brand)}
 .tb-header-tagline {font:var(--tb-label);color:var(--tb-muted)}
 .tb-search,.tb-icon {display:inline-flex;align-items:center;justify-content:center;gap:7px;min-height:42px;padding:0 10px;border-radius:var(--tb-button);font:var(--tb-label);color:var(--tb-ink)}
 .tb-search:hover,.tb-icon:hover {background:var(--tb-wash)}
-.tb-lang-toggle {display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:36px;padding:0 10px;border:var(--tb-rule);border-radius:var(--tb-button);background:var(--tb-paper);font:600 13px/1 var(--tb-sans);color:var(--tb-ink);letter-spacing:.02em}
-.tb-lang-toggle:hover {background:var(--tb-wash);border-color:rgba(0,27,55,.22)}
+.tb-lang-toggle {display:inline-flex;align-items:center;gap:2px;padding:3px;border-radius:10px;background:var(--tb-wash);flex:none}
+.tb-lang-toggle button {min-height:30px;padding:0 9px;border-radius:7px;font:600 12.5px/1 var(--tb-sans);color:var(--tb-muted);letter-spacing:.02em;transition:background-color .15s ease,color .15s ease}
+.tb-lang-toggle button:hover {color:var(--tb-ink)}
+.tb-lang-toggle button[aria-pressed=true] {background:var(--tb-paper);color:var(--tb-ink);box-shadow:0 1px 2px rgba(0,27,55,.10)}
 .tb-icon[aria-pressed=true] {color:var(--tb-brand)}
 .tb-directory {inset:0;margin:auto;width:min(calc(100% - 2 * var(--tb-edge)),640px);max-height:min(86dvh,700px);border:0;border-radius:var(--tb-card);background:var(--tb-paper);color:var(--tb-body);overscroll-behavior:contain}
 .tb-directory::backdrop {background:rgba(25,31,40,.56)}
@@ -411,7 +413,8 @@ body:has(.tb-layout-editor[open],.tb-directory[open]) {overflow:hidden}
 @media(max-width:639px){
   .tb-header-bar {min-height:56px;gap:8px}
   .tb-header-tools {gap:2px}
-  .tb-header-tools .tb-search {padding:0 8px;font-size:14px}
+  .tb-header-tools .tb-search {padding:0 7px;font-size:13.5px}
+  .tb-lang-toggle button {padding:0 7px;font-size:12px}
   .tb-sync {font-size:13px}
   .tb-cover {margin:24px 0 22px}
   .tb-cover-head {align-items:flex-start}
