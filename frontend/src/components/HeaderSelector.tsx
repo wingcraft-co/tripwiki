@@ -110,6 +110,14 @@ export function HeaderSelector({
                 EN
               </button>
             </div>
+            <button
+              type="button"
+              className="tb-lang-btn"
+              aria-label={en ? "한국어로 전환" : "Switch to English"}
+              onClick={() => onChangeLang(en ? "ko" : "en")}
+            >
+              {en ? "KO" : "EN"}
+            </button>
           </div>
         </div>
         {current && (
