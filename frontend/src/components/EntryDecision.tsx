@@ -1,5 +1,6 @@
 import type { BootstrapResponse, TripBriefingResponse } from "../types";
 import { cityName, originName, type Lang } from "../utils/i18n";
+import { HUB_PATHS, type FollowLink } from "../utils/routes";
 
 interface Props {
   trip: TripBriefingResponse;
@@ -10,6 +11,7 @@ interface Props {
   onPassport: (value: string) => void;
   onOrigin: (value: string) => void;
   onDestination: (id: string) => void;
+  onFollowLink?: FollowLink;
 }
 
 const OFFICIAL_TRAVEL_KO = "https://www.0404.go.kr/ntnSafetyInfo/list";
@@ -23,6 +25,7 @@ export function EntryDecision({
   onPassport,
   onOrigin,
   onDestination,
+  onFollowLink,
 }: Props) {
   const en = lang === "en";
   const d = trip.destination;
@@ -113,6 +116,11 @@ export function EntryDecision({
           </>
         )}
       </div>
+      {onFollowLink && (
+        <a className="tb-link tb-hub-all" href={HUB_PATHS.entry} onClick={onFollowLink}>
+          {en ? "Compare entry portals across 24 destinations →" : "24개국 무비자·전자입국신고서 전체 비교 →"}
+        </a>
+      )}
     </section>
   );
 }

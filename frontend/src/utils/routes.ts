@@ -2,6 +2,23 @@ import type { MouseEvent } from "react";
 import type { PageMeta } from "../types";
 import type { Lang } from "./i18n";
 
+export const HUB_PATHS = {
+  flights: "/flights",
+  voltage: "/tools/voltage",
+  entry: "/tools/entry",
+  holidays: "/tools/holidays",
+} as const;
+
+export type HubId = keyof typeof HUB_PATHS;
+
+export function hubAt(path: string): HubId | null {
+  const clean = path.length > 1 && path.endsWith("/") ? path.slice(0, -1) : path;
+  for (const [id, hubPath] of Object.entries(HUB_PATHS) as [HubId, string][]) {
+    if (clean === hubPath) return id;
+  }
+  return null;
+}
+
 export const POLICY_LINKS = {
   "/about": "서비스 소개",
   "/sources": "데이터 출처와 갱신 기준",
@@ -42,7 +59,7 @@ export function followLocalLink(event: MouseEvent<HTMLAnchorElement>, navigate: 
   }
   const url = new URL(event.currentTarget.href);
   if (url.origin !== window.location.origin || url.search || url.hash ||
-      !(url.pathname === "/" || cityAt(url.pathname) || isPolicyPath(url.pathname))) return false;
+      !(url.pathname === "/" || hubAt(url.pathname) || cityAt(url.pathname) || isPolicyPath(url.pathname))) return false;
   event.preventDefault();
   navigate(url.pathname);
   return true;

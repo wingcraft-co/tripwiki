@@ -64,3 +64,85 @@ SAFETY_REVIEWS = {
                official_sources=[mofa_page(135), 'https://overseas.mofa.go.kr/ae-dubai-ko/index.do']),
     'MY': dict(summary='사바 동부 도서 및 동부 해안 일부는 3단계(출국권고). 코타키나발루 시내 전체에 적용되는 단계가 아닙니다. 이동 지역의 지도 경계를 확인하세요.', verified_at=REVIEW_DATE, official_sources=[mofa_page(56)]),
 }
+
+
+# Display groups for the KR short-tourism comparison, not new reviews. Never
+# borrow a review date from a safety advisory or the site's collection clock.
+ENTRY_CATEGORIES = {
+    'pre_auth_paid': '유료 사전승인·비자',
+    'arrival_card_required': '무료 전자신고 필수',
+    'visa_free_optional': '무비자·권장/현장등록',
+    'visa_free_simple': '단순 무비자',
+}
+
+ENTRY_CATEGORIES_EN = {
+    'pre_auth_paid': 'Paid pre-auth / visa',
+    'arrival_card_required': 'Free e-arrival required',
+    'visa_free_optional': 'Visa-free / optional registration',
+    'visa_free_simple': 'Simple visa-free',
+}
+
+
+def _comparison(category, stay, system, fee, mode, days, timing, scam=False):
+    return dict(category=category, category_label=ENTRY_CATEGORIES[category], stay_label=stay,
+                system_name=system, fee_label=fee, timing_mode=mode, window_days=days,
+                timing_label=timing, scam_warning=scam)
+
+
+def _pre_auth(stay, system, fee, category='pre_auth_paid'):
+    return _comparison(category, stay, system, fee, 'pre_departure_recommended', 7,
+                       '출발 7일 전부터 준비 권장 (의무 기한 아님)')
+
+
+def _arrival(stay, system, days, timing):
+    return _comparison('arrival_card_required', stay, system, '무료 (유료 대행 주의)',
+                       'window_before_arrival', days, timing, scam=True)
+
+
+ENTRY_COMPARISONS = {
+    'US': _pre_auth('적격자 최대 90일', 'ESTA', '승인 USD 40.62 (거절 시 USD 10.62)'),
+    'GB': _pre_auth('단기 관광', '영국 ETA', 'GBP 20'),
+    'CA': _pre_auth('비자면제 단기 관광', '캐나다 eTA (항공 입국·환승)', 'CAD 7'),
+    'AU': _pre_auth('단기 관광', '호주 ETA 601', '공식 앱 서비스 요금 AUD 20'),
+    'NZ': _pre_auth('비자면제 단기 관광', 'NZeTA + IVL', '앱 NZD 117 / 웹 NZD 123 (IVL 포함)'),
+    'ID': _comparison('pre_auth_paid', '도착비자 30일', '도착비자/e-VOA + All Indonesia',
+                      '비자 IDR 500,000 · 통합 신고 무료', 'window_before_arrival', 3,
+                      'All Indonesia 신고는 도착일 포함 3일 이내 (비자와 별도)'),
+    'TH': _arrival('무비자 최대 90일', 'TDAC 전자입국신고서', 3, '도착일 포함 3일 이내 무료 제출'),
+    'TW': _arrival('단기 관광 최대 90일', 'TWAC 전자입국신고서', 7, '도착일 포함 7일 이내 제출'),
+    'VN': _arrival('무비자 최대 45일', 'PAI 사전입국신고', 3, '도착 전 72시간 이내 (다낭 필수, 다른 공항 적용 여부 확인)'),
+    'SG': _arrival('무비자 90일', 'SG Arrival Card', 3, '도착일 포함 3일 이내 제출'),
+    'PH': _arrival('무비자 30일', 'eTravel', 3, '도착 전 72시간 이내 등록'),
+    'MY': _arrival('무비자 90일', 'MDAC', 3, '도착일 포함 3일 이내 제출'),
+    'GU': _pre_auth('괌·북마리아나 적격자 최대 45일', 'G-CNMI ETA 또는 유효한 ESTA',
+                    'G-CNMI ETA 무료 (ESTA는 별도 유료)', category='arrival_card_required'),
+    'JP': _comparison('visa_free_optional', '무비자 90일', 'Visit Japan Web', '사전 등록 무료',
+                      'optional_before_arrival', None, '출발 전 등록 권장'),
+    'CN': _comparison('visa_free_optional', '2028-12-31까지 최대 30일 무비자', '중국 전자 입국신고',
+                      '무비자', 'optional_before_arrival', None, '전자 신고 또는 입국장 작성 방법 확인'),
+    **dict.fromkeys(('FR', 'IT', 'ES', 'CH', 'CZ', 'DE'), _comparison(
+        'visa_free_optional', '솅겐 180일 중 최대 90일', 'EES 외부 국경 등록', 'ETIAS 미시행 (결제 불필요)',
+        'optional_before_arrival', None, '대상자는 외부 국경에서 EES 등록', scam=True)),
+    **dict.fromkeys(('HK', 'TR', 'AE'), _comparison('visa_free_simple', '무비자 90일', '단순 무비자',
+                                                   '비자 수수료 없음', 'none', None, '출발 전 공식 안내 확인')),
+}
+
+ENTRY_FAQS = [
+    {'question': '태국 TDAC·대만 TWAC·베트남 PAI 같은 전자입국신고서는 유료인가요?',
+     'answer': '아닙니다. 공식 정부 사이트에서 무료로 제출합니다. 검색 광고나 대행 사이트에서 결제 화면이 나오면 공식 도메인인지 다시 확인하세요.'},
+    {'question': '유럽(솅겐) 여행 시 ETIAS를 지금 신청해야 하나요?',
+     'answer': '아닙니다. ETIAS는 아직 시행되지 않아 사전 신청이나 결제가 필요하지 않습니다. 현재는 대상자 외부 국경 EES 등록 안내와 여권 유효기간 기준을 확인하면 됩니다.'},
+    {'question': '미국 ESTA·영국 ETA·호주 ETA·캐나다 eTA는 출발 며칠 전에 신청해야 하나요?',
+     'answer': '정해진 의무 기한은 없지만 심사나 추가 확인에 시간이 걸릴 수 있습니다. 출발 전 최소 7일 이상 여유를 두고 공식 사이트나 공식 앱에서 신청하는 편이 안전합니다.'},
+    {'question': '괌 여행은 미국 ESTA가 꼭 필요한가요?',
+     'answer': '괌과 북마리아나 제도만 단기 관광하는 적격자는 무료 G-CNMI ETA로 입국할 수 있습니다. 이미 유효한 ESTA나 미국 방문비자가 있다면 G-CNMI ETA를 중복 신청하지 않아도 됩니다.'},
+]
+
+ENTRY_FAQS_EN = [
+    {'question': 'Are digital arrival cards like Thailand TDAC, Taiwan TWAC, or SG Arrival Card paid?',
+     'answer': 'No. Official government arrival cards are free. Always double-check the government domain if a search result asks for payment.'},
+    {'question': 'Does this table cover every passport nationality?',
+     'answer': 'The curated comparison is verified for South Korean ordinary passports (short tourism). For other passports, use the official destination portal links directly.'},
+    {'question': 'When should I apply for paid pre-authorizations like US ESTA or UK ETA?',
+     'answer': 'Apply through the official government portal or app well before departure (at least 7 days is recommended) in case manual review takes longer.'},
+]

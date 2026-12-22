@@ -402,3 +402,226 @@ export interface TripBriefingResponse {
   last_sync_at: string | null;
   freshness?: DataFreshness;
 }
+
+export type FlightPriceView = FlightPriceInfo;
+
+export interface FlightRankingSummary {
+  total_routes: number;
+  available_count: number;
+  cheap_count: number;
+  normal_count: number;
+  high_count: number;
+  unavailable_count: number;
+  direct_count: number;
+}
+
+export interface FlightRankingOriginOption {
+  code: string;
+  name_ko: string;
+  name_en: string;
+  currency: string;
+  airport_code: string;
+}
+
+export interface FlightRankingRoute {
+  dest_id: string;
+  city_ko: string;
+  city_en: string;
+  country_ko: string;
+  country_en: string;
+  country_code: string;
+  flag: string;
+  region: string;
+  region_en: string;
+  city_url: string;
+  flight_hours_from_kr: string | null;
+  airport_code: string;
+  airport_label: string;
+  google_flights_url: string;
+  price: FlightPriceView;
+  display_today_price: number | null;
+  display_typical_price: number | null;
+}
+
+export interface FlightsRankingResponse {
+  lang?: 'ko' | 'en';
+  page_meta: PageMeta;
+  origin: { code: string; label: string; origin_code: string; currency: string };
+  origins: FlightRankingOriginOption[];
+  observed_date: string | null;
+  last_sync_at: string | null;
+  freshness: { schedule_label?: string; label?: string; last_sync_at?: string | null; is_stale?: boolean };
+  summary: FlightRankingSummary;
+  routes: FlightRankingRoute[];
+  travel_brands_disclosure: string;
+}
+
+export interface VoltageOriginInfo {
+  code: string;
+  country_code: string;
+  country_name_ko: string;
+  country_name_en: string;
+  flag: string;
+  voltage: number;
+  frequency: number;
+  plug_types: string[];
+}
+
+export interface VoltageToolSummary {
+  total_cities: number;
+  total_countries: number;
+  adapter_needed_count: number;
+  partial_count: number;
+  compatible_count: number;
+  voltage_mismatch_count: number;
+}
+
+export interface VoltageToolItem {
+  dest_id: string;
+  city_ko: string;
+  city_en: string;
+  country_ko: string;
+  country_en: string;
+  country_code: string;
+  flag: string;
+  region: string;
+  region_en: string;
+  popular: boolean;
+  city_url: string;
+  voltage: string;
+  voltage_num: number | null;
+  frequency_hz: number | null;
+  plug_types: string[];
+  plug_note: string;
+  pin_fit: 'compatible' | 'partial' | 'adapter_needed';
+  electrical_fit: 'compatible' | 'voltage_mismatch' | 'check_label';
+  plug_compatible: boolean;
+}
+
+export interface VoltageAdapterItem {
+  id: string;
+  name: string;
+  reason: string;
+  tag_label: string;
+  price_hint: string;
+  url: string;
+}
+
+export interface VoltageToolResponse {
+  lang?: 'ko' | 'en';
+  page_meta: PageMeta;
+  origin: VoltageOriginInfo;
+  origins: VoltageOriginInfo[];
+  summary: VoltageToolSummary;
+  items: VoltageToolItem[];
+  adapter_item: VoltageAdapterItem | null;
+  adapter_disclosure: string;
+  coupang_disclosure: string;
+  faqs: { question: string; answer: string }[];
+}
+
+export type EntryCategory = 'pre_auth_paid' | 'arrival_card_required' | 'visa_free_optional' | 'visa_free_simple';
+export type EntryTimingMode = 'window_before_arrival' | 'pre_departure_recommended' | 'optional_before_arrival' | 'none';
+export interface EntryCityLink { id: string; city_ko: string; city_en: string; city_url: string }
+export interface EntryToolItem {
+  country_code: string;
+  country_ko: string;
+  country_en: string;
+  flag: string;
+  region: string;
+  region_en: string;
+  popular: boolean;
+  category: EntryCategory;
+  category_label: string;
+  stay_label: string;
+  system_name: string;
+  fee_label: string;
+  timing_mode: EntryTimingMode;
+  window_days: number | null;
+  timing_label: string;
+  scam_warning: boolean;
+  summary: string;
+  verified_at: string | null;
+  primary_link_label: string;
+  primary_link_url: string | null;
+  official_sources: string[];
+  cities: EntryCityLink[];
+}
+export interface EntryToolSummary {
+  total_countries: number;
+  total_cities: number;
+  pre_auth_paid_count: number;
+  arrival_card_required_count: number;
+  visa_free_optional_count: number;
+  visa_free_simple_count: number;
+  verified_count: number;
+}
+export interface EntryToolResponse {
+  lang?: 'ko' | 'en';
+  page_meta: PageMeta;
+  scope: { passport: string; passport_label: string; purpose: string; notice: string };
+  summary: EntryToolSummary;
+  items: EntryToolItem[];
+  faqs: { question: string; answer: string }[];
+}
+
+export type HolidayToolState = 'has_events' | 'confirmed_empty' | 'unsupported' | 'unavailable';
+export interface HolidayCityLink { id: string; city_ko: string; city_en: string; city_url: string }
+export interface HolidaySourceNote { url: string; label: string; verified_at: string }
+export interface HolidayToolCountry {
+  country_code: string;
+  country_ko: string;
+  country_en: string;
+  flag: string;
+  region: string;
+  region_en: string;
+  popular: boolean;
+  holiday_state: HolidayToolState;
+  event_count: number;
+  long_break_count: number;
+  caveat: string | null;
+  source: HolidaySourceNote | null;
+  cities: HolidayCityLink[];
+}
+export interface HolidayToolEvent {
+  id: string;
+  country_code: string;
+  country_ko: string;
+  country_en: string;
+  flag: string;
+  region: string;
+  region_en: string;
+  start_date: string;
+  end_date: string;
+  month: string;
+  duration_days: number;
+  is_long_break: boolean;
+  is_tentative: boolean;
+  name_ko: string;
+  local_name: string | null;
+  name_en: string | null;
+  scope_note: string | null;
+  cities: HolidayCityLink[];
+  source_label: string | null;
+}
+export interface HolidayToolSummary {
+  total_countries: number;
+  total_cities: number;
+  covered_countries: number;
+  unsupported_countries: number;
+  unavailable_countries: number;
+  total_events: number;
+  long_break_count: number;
+  months: string[];
+}
+export interface HolidaysToolResponse {
+  lang?: 'ko' | 'en';
+  page_meta: PageMeta;
+  reference_date: string;
+  last_sync_at: string | null;
+  freshness: { schedule_label?: string; label?: string; verified_at?: string };
+  summary: HolidayToolSummary;
+  countries: HolidayToolCountry[];
+  events: HolidayToolEvent[];
+  faqs: { question: string; answer: string }[];
+}
