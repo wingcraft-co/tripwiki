@@ -23,13 +23,23 @@ from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 
 from . import db, seo
-from .airports import DEST_AIRPORTS, flight_search
+from .airports import DEST_AIRPORTS, ORIGIN_AIRPORTS, flight_search
 from .city_guides import get_city_guide
-from .flight_prices import build_flight_price_view
-from .holiday_supplements import merged_feed, source_note
-from .holidays import city_holidays
+from .entry_rules import ENTRY_CATEGORIES, ENTRY_CATEGORIES_EN, ENTRY_COMPARISONS, ENTRY_FAQS, ENTRY_FAQS_EN
+from .flight_prices import build_flight_price_view, round_display_fare
+from .holiday_supplements import SUPPLEMENTS, VERIFIED_AT, merged_feed, source_note
+from .holidays import (
+    HOLIDAY_CAVEATS,
+    HOLIDAY_CAVEATS_EN,
+    HOLIDAY_FAQS,
+    HOLIDAY_FAQS_EN,
+    calendar_state,
+    city_holidays,
+    country_events,
+)
 from .i18n import (
     DEST_AIRPORTS_EN,
+    ORIGIN_AIRPORTS_EN,
     REGION_EN,
     Lang,
     localize_advisory,
@@ -39,7 +49,7 @@ from .i18n import (
     resolve_lang,
 )
 from .rate_limit import CooldownTracker, SlidingWindowRateLimiter
-from .reliability import advisory_view, power_view
+from .reliability import advisory_view, nominal_power, power_view
 from .seed_data import DESTINATION_MAP, DESTINATIONS, ORIGIN_COUNTRIES, ORIGIN_MAP
 from .sync_service import (
     is_db_stale,
@@ -393,6 +403,55 @@ async def bootstrap(
     return payload
 
 
+def _flight_freshness(
+    flight_price: dict[str, Any] | None,
+    *,
+    has_route: bool = True,
+    lang: Lang = "ko",
+) -> dict[str, Any]:
+    is_en = lang == "en"
+    if flight_price and flight_price.get("state") == "available":
+        obs_date = flight_price.get("observed_date")
+        fp_stale = bool(flight_price.get("is_stale"))
+        fp_fetched = flight_price.get("fetched_at")
+        fp_stamp = _format_utc(fp_fetched) if is_en else _format_kst(fp_fetched)
+        if fp_stale:
+            fp_label = f"Cached fare ({obs_date})" if is_en else f"이전 시세 캐시 ({obs_date} 기준)"
+            fp_source = "stale_cache"
+        else:
+            if is_en:
+                fp_label = f"Updated {fp_stamp}" if fp_stamp else f"As of {obs_date}"
+            else:
+                fp_label = f"{fp_stamp} 기준" if fp_stamp else f"{obs_date} 기준"
+            fp_source = "daily_cache"
+        return {
+            "fetched_at": fp_fetched,
+            "observed_date": obs_date,
+            "is_stale": fp_stale,
+            "source": fp_source,
+            "label": fp_label,
+        }
+    if flight_price and flight_price.get("state") == "not_configured":
+        return {
+            "fetched_at": None,
+            "observed_date": None,
+            "is_stale": False,
+            "source": "not_configured",
+            "label": "Fare API not configured" if is_en else "시세 API 미설정",
+        }
+    return {
+        "fetched_at": None,
+        "observed_date": None,
+        "is_stale": False,
+        "source": "unavailable",
+        "label": (
+            ("No cached route fare" if has_route else "Same city")
+            if is_en
+            else ("캐시된 노선 시세 없음" if has_route else "동일 도시")
+        ),
+    }
+
+
 def _build_freshness(
     *,
     dest: dict[str, Any],
@@ -438,47 +497,7 @@ def _build_freshness(
     )
 
     flight_price = (flight_data or {}).get("price") if flight_data else None
-    if flight_price and flight_price.get("state") == "available":
-        obs_date = flight_price.get("observed_date")
-        fp_stale = bool(flight_price.get("is_stale"))
-        fp_fetched = flight_price.get("fetched_at")
-        fp_stamp = _format_utc(fp_fetched) if is_en else _format_kst(fp_fetched)
-        if fp_stale:
-            fp_label = f"Cached fare ({obs_date})" if is_en else f"이전 시세 캐시 ({obs_date} 기준)"
-            fp_source = "stale_cache"
-        else:
-            if is_en:
-                fp_label = f"Updated {fp_stamp}" if fp_stamp else f"As of {obs_date}"
-            else:
-                fp_label = f"{fp_stamp} 기준" if fp_stamp else f"{obs_date} 기준"
-            fp_source = "daily_cache"
-        flight_meta = {
-            "fetched_at": fp_fetched,
-            "observed_date": obs_date,
-            "is_stale": fp_stale,
-            "source": fp_source,
-            "label": fp_label,
-        }
-    elif flight_price and flight_price.get("state") == "not_configured":
-        flight_meta = {
-            "fetched_at": None,
-            "observed_date": None,
-            "is_stale": False,
-            "source": "not_configured",
-            "label": "Fare API not configured" if is_en else "시세 API 미설정",
-        }
-    else:
-        flight_meta = {
-            "fetched_at": None,
-            "observed_date": None,
-            "is_stale": False,
-            "source": "unavailable",
-            "label": (
-                ("No cached route fare" if flight_data else "Same city")
-                if is_en
-                else ("캐시된 노선 시세 없음" if flight_data else "동일 도시")
-            ),
-        }
+    flight_meta = _flight_freshness(flight_price, has_route=bool(flight_data), lang=lang)
 
     mofa_feed = advisory.get("mofa_feed") or {}
     mofa_last_good = mofa_feed.get("last_good_at")
@@ -1056,6 +1075,471 @@ def current_flight_search(
     }
 
 
+def _resolve_hub_origin(from_code: str | None, lang: Lang) -> dict[str, Any]:
+    default_code = "US" if lang == "en" else "KR"
+    normalized = "US" if from_code == "US-E" else (from_code or default_code)
+    return ORIGIN_MAP.get(normalized, ORIGIN_MAP[default_code])
+
+
+def _ranking_sort_key(route: dict[str, Any], lang: Lang) -> tuple[Any, ...]:
+    price = route["price"]
+    name = route["city_en"] if lang == "en" else route["city_ko"]
+    if price["state"] != "available":
+        return (1, name)
+    diff = price.get("diff_pct")
+    return (0, diff if diff is not None else 9999, price.get("today_price") or 10**9, name)
+
+
+def _display_fare(value: Any, currency: str) -> int | None:
+    return round_display_fare(value, currency) if isinstance(value, (int, float)) else None
+
+
+def _assemble_flights_ranking(origin: dict[str, Any], lang: Lang = "ko") -> dict[str, Any]:
+    is_en = lang == "en"
+    currency = origin["currency_code"]
+    routes = []
+    for dest in DESTINATIONS:
+        flight = current_flight_search(dest, origin, lang=lang)
+        if flight is None:
+            continue
+        price = flight["price"]
+        routes.append({
+            "dest_id": dest["id"],
+            "city_ko": dest["city_name_ko"],
+            "city_en": dest["city_name_en"],
+            "country_ko": dest["country_name_ko"],
+            "country_en": dest["country_name_en"],
+            "country_code": dest["country_code"],
+            "flag": dest["flag"],
+            "region": dest["region"],
+            "region_en": REGION_EN.get(dest["region"], dest["region"]),
+            "city_url": seo.city_path(dest),
+            "flight_hours_from_kr": dest["flight_hours_from_kr"] if origin["code"] == "KR" else None,
+            "airport_code": flight["destination"]["code"],
+            "airport_label": flight["destination"]["label"],
+            "google_flights_url": flight["google_flights_url"],
+            "price": price,
+            "display_today_price": _display_fare(price.get("today_price"), currency),
+            "display_typical_price": _display_fare(price.get("typical_price"), currency),
+        })
+    routes.sort(key=lambda r: _ranking_sort_key(r, lang))
+    available = [r["price"] for r in routes if r["price"]["state"] == "available"]
+    # Hub timestamp describes the newest observation, not the age of every route.
+    newest = max(available, key=lambda p: (p.get("observed_date") or "", p.get("fetched_at") or ""), default=None)
+    flight_meta = _flight_freshness(newest or (routes[0]["price"] if routes else None), lang=lang)
+    last_sync_at = (db.get_latest_sync_log() or {}).get("finished_at")
+    airport_info = (ORIGIN_AIRPORTS_EN if is_en else ORIGIN_AIRPORTS)[origin["code"]]
+    affiliates = load_affiliates_config()
+    disclosure = (
+        affiliates.get("travel_brands_disclosure_en")
+        or "Some outbound booking links are Travelpayouts affiliate links; we may earn a commission on qualifying bookings."
+        if is_en
+        else affiliates.get("travel_brands_disclosure")
+        or "제휴 링크를 통해 예약하면 트립위키가 수수료를 받을 수 있습니다."
+    )
+    return {
+        "lang": lang,
+        "page_meta": seo.flights_meta(routes, lang=lang),
+        "origin": {**airport_info, "origin_code": origin["code"], "currency": currency},
+        "origins": [
+            {
+                "code": o["code"],
+                "name_ko": o["name_ko"],
+                "name_en": o["name_en"],
+                "currency": o["currency_code"],
+                "airport_code": ORIGIN_AIRPORTS[o["code"]]["code"],
+            }
+            for o in ORIGIN_COUNTRIES
+        ],
+        "observed_date": flight_meta["observed_date"],
+        "last_sync_at": last_sync_at,
+        "freshness": {
+            "mode": "morning_cache",
+            "schedule_label": _schedule_label(lang),
+            "last_sync_at": last_sync_at,
+            "label": flight_meta["label"],
+            "is_stale": flight_meta["is_stale"],
+            "flight_price": flight_meta,
+            "items": {"flight_price": flight_meta},
+        },
+        "summary": {
+            "total_routes": len(routes),
+            "available_count": len(available),
+            "cheap_count": sum(p["status"] == "low" for p in available),
+            "normal_count": sum(p["status"] == "typical" for p in available),
+            "high_count": sum(p["status"] == "high" for p in available),
+            "unavailable_count": len(routes) - len(available),
+            "direct_count": sum(p["is_direct"] is True for p in available),
+        },
+        "routes": routes,
+        "travel_brands_disclosure": disclosure,
+    }
+
+
+def _cached_flights_ranking(from_code: str | None, lang: Lang) -> tuple[dict[str, Any], str]:
+    origin = _resolve_hub_origin(from_code, lang)
+    key = _cache_key("flights_ranking", origin["code"], lang)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, "HIT"
+    ranking = _assemble_flights_ranking(origin, lang=lang)
+    _cache_set(key, ranking)
+    return ranking, "MISS"
+
+
+@app.get("/api/flights/ranking")
+def get_flights_ranking(
+    request: Request,
+    response: Response,
+    from_code: str | None = Query(default=None, alias="from"),
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    ranking, cache_status = _cached_flights_ranking(from_code, resolved_lang)
+    response.headers["X-TripWiki-Cache"] = cache_status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    response.headers["Vary"] = "Accept-Language"
+    return ranking
+
+
+def _voltage_origin(origin: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "code": origin["code"],
+        "country_code": origin["code"].split("-")[0],
+        "country_name_ko": origin["name_ko"],
+        "country_name_en": origin["name_en"],
+        "flag": origin["flag"],
+        "voltage": origin["voltage"],
+        "frequency": origin["frequency"],
+        "plug_types": origin["plug_types"],
+    }
+
+
+def _voltage_payload(origin: dict[str, Any], lang: Lang = "ko") -> dict[str, Any]:
+    is_en = lang == "en"
+    selected = _voltage_origin(origin)
+    items = []
+    for raw_dest in DESTINATIONS:
+        if raw_dest["country_code"] == selected["country_code"]:
+            continue
+        dest = localize_destination(raw_dest, lang)
+        power = power_view(origin, raw_dest)
+        volts, hz = nominal_power(raw_dest["voltage"])
+        items.append({
+            "dest_id": dest["id"],
+            "city_url": seo.city_path(raw_dest),
+            "city_ko": raw_dest["city_name_ko"],
+            "city_en": raw_dest["city_name_en"],
+            "country_ko": raw_dest["country_name_ko"],
+            "country_en": raw_dest["country_name_en"],
+            "country_code": raw_dest["country_code"],
+            "region": raw_dest["region"],
+            "region_en": REGION_EN.get(raw_dest["region"], raw_dest["region"]),
+            "flag": raw_dest["flag"],
+            "popular": raw_dest["popular"],
+            "voltage": raw_dest["voltage"],
+            "voltage_num": volts,
+            "frequency_hz": hz,
+            "plug_types": raw_dest["plug_types"],
+            "plug_note": dest["plug_note"],
+            **power,
+            "plug_compatible": power["pin_fit"] == "compatible",
+        })
+    priority = {"adapter_needed": 0, "partial": 1, "compatible": 2}
+    items.sort(
+        key=lambda i: (
+            not i["popular"],
+            priority[i["pin_fit"]],
+            i["country_en"] if is_en else i["country_ko"],
+            i["city_en"] if is_en else i["city_ko"],
+        )
+    )
+    config = load_affiliates_config()
+    fields = ("id", "name", "reason", "tag_label", "price_hint", "url")
+    gear_pool = resolve_global_gear(config) if is_en else config.get("gear_items", [])
+    adapter = next(
+        (
+            {k: item.get(k, "") for k in fields}
+            for item in gear_pool
+            if item.get("id") == "multi-adapter"
+            and isinstance(item.get("url"), str)
+            and item["url"].startswith("https://")
+        ),
+        None,
+    )
+    coupang_disclosure = (
+        config.get("coupang_disclosure")
+        or "이 글에는 쿠팡 파트너스 제휴 링크가 있으며, 구매 시 일정액의 수수료를 제공받습니다."
+    )
+    adapter_disclosure = (
+        config.get("global_gear_disclosure_en")
+        or "As an Amazon Associate, we may earn from qualifying purchases."
+        if is_en
+        else coupang_disclosure
+    )
+    return {
+        "lang": lang,
+        "page_meta": seo.voltage_tool_meta(lang=lang),
+        "origin": selected,
+        "origins": [_voltage_origin(o) for o in ORIGIN_COUNTRIES],
+        "summary": {
+            "total_cities": len(items),
+            "total_countries": len({i["country_code"] for i in items}),
+            **{fit + "_count": sum(i["pin_fit"] == fit for i in items) for fit in priority},
+            "voltage_mismatch_count": sum(i["electrical_fit"] == "voltage_mismatch" for i in items),
+        },
+        "items": items,
+        "adapter_item": adapter,
+        "faqs": seo.VOLTAGE_FAQS_EN if is_en else seo.VOLTAGE_FAQS,
+        "adapter_disclosure": adapter_disclosure,
+        "coupang_disclosure": coupang_disclosure,
+    }
+
+
+def _cached_voltage_tool(from_code: str | None, lang: Lang) -> tuple[dict[str, Any], str]:
+    origin = _resolve_hub_origin(from_code, lang)
+    key = _cache_key("voltage_tool", origin["code"], lang)
+    payload = _cache_get(key)
+    if payload is not None:
+        return payload, "HIT"
+    payload = _voltage_payload(origin, lang=lang)
+    _cache_set(key, payload)
+    return payload, "MISS"
+
+
+@app.get("/api/tools/voltage")
+def voltage_tool(
+    request: Request,
+    response: Response,
+    from_code: str | None = Query(default=None, alias="from"),
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    payload, status = _cached_voltage_tool(from_code, resolved_lang)
+    response.headers["X-TripWiki-Cache"] = status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    response.headers["Vary"] = "Accept-Language"
+    return payload
+
+
+def _build_entry_tool(lang: Lang = "ko") -> dict[str, Any]:
+    is_en = lang == "en"
+    countries: dict[str, dict[str, Any]] = {}
+    fallback_comparison = {
+        "category": "visa_free_simple",
+        "category_label": ENTRY_CATEGORIES["visa_free_simple"],
+        "stay_label": "공식 안내 확인",
+        "system_name": "공식 안내 확인",
+        "fee_label": "공식 안내 확인",
+        "timing_mode": "none",
+        "window_days": None,
+        "timing_label": "출발 전 공식 안내 확인",
+        "scam_warning": False,
+    }
+    for raw_dest in DESTINATIONS:
+        code = raw_dest["country_code"]
+        if code == "KR":
+            continue
+        dest = localize_destination(raw_dest, lang)
+        if code not in countries:
+            rule = raw_dest["entry_requirements"]
+            sources = rule.get("official_sources") or []
+            primary_url = dest["entry_link_url"] if is_en else (sources[0] if sources else dest["entry_link_url"])
+            comp = ENTRY_COMPARISONS.get(code, fallback_comparison)
+            category = comp["category"]
+            countries[code] = {
+                "country_code": code,
+                "country_ko": raw_dest["country_name_ko"],
+                "country_en": raw_dest["country_name_en"],
+                "flag": raw_dest["flag"],
+                "region": raw_dest["region"],
+                "region_en": REGION_EN.get(raw_dest["region"], raw_dest["region"]),
+                "popular": False,
+                **comp,
+                "category_label": ENTRY_CATEGORIES_EN[category] if is_en else ENTRY_CATEGORIES[category],
+                "summary": raw_dest["visa_summary"],
+                "verified_at": rule.get("verified_at"),
+                "primary_link_label": dest["entry_link_label"],
+                "primary_link_url": primary_url,
+                "official_sources": sources,
+                "cities": [],
+            }
+        item = countries[code]
+        item["popular"] |= raw_dest["popular"]
+        item["cities"].append({
+            "id": raw_dest["id"],
+            "city_ko": raw_dest["city_name_ko"],
+            "city_en": raw_dest["city_name_en"],
+            "city_url": seo.city_path(raw_dest),
+        })
+    priority = {key: rank for rank, key in enumerate(ENTRY_CATEGORIES)}
+    items = sorted(
+        countries.values(),
+        key=lambda i: (not i["popular"], priority[i["category"]], i["country_en"] if is_en else i["country_ko"]),
+    )
+    scope = (
+        {
+            "passport": "KR",
+            "passport_label": "South Korean ordinary passport",
+            "purpose": "Short-term tourism",
+            "notice": "Curated timing and fee comparisons apply to South Korean ordinary passports (short tourism). For other passports, verify directly on the destination government portal.",
+        }
+        if is_en
+        else {
+            "passport": "KR",
+            "passport_label": "대한민국 일반여권",
+            "purpose": "단기 관광",
+            "notice": "대한민국 일반여권 단기 관광 기준입니다. 체류 목적, 환승 경로와 비자 보유 여부에 따라 달라질 수 있습니다. 출발 전 공식 안내를 다시 확인하세요.",
+        }
+    )
+    return {
+        "lang": lang,
+        "page_meta": seo.entry_tool_meta(lang=lang),
+        "scope": scope,
+        "summary": {
+            "total_countries": len(items),
+            "total_cities": sum(len(i["cities"]) for i in items),
+            **{c + "_count": sum(i["category"] == c for i in items) for c in ENTRY_CATEGORIES},
+            "verified_count": sum(i["verified_at"] is not None for i in items),
+        },
+        "items": items,
+        "faqs": ENTRY_FAQS_EN if is_en else ENTRY_FAQS,
+    }
+
+
+def _cached_entry_tool(lang: Lang) -> tuple[dict[str, Any], str]:
+    key = _cache_key("entry_tool", lang)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, "HIT"
+    payload = _build_entry_tool(lang=lang)
+    _cache_set(key, payload)
+    return payload, "MISS"
+
+
+@app.get("/api/tools/entry")
+def entry_tool(
+    request: Request,
+    response: Response,
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    payload, status = _cached_entry_tool(resolved_lang)
+    response.headers["X-TripWiki-Cache"] = status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    response.headers["Vary"] = "Accept-Language"
+    return payload
+
+
+def _build_holidays_tool(reference_date, lang: Lang = "ko") -> dict[str, Any]:
+    is_en = lang == "en"
+    caveats = HOLIDAY_CAVEATS_EN if is_en else HOLIDAY_CAVEATS
+    countries: dict[str, dict[str, Any]] = {}
+    for dest in DESTINATIONS:
+        code = dest["country_code"]
+        if code == "KR":
+            continue
+        if code not in countries:
+            countries[code] = {
+                "country_code": code,
+                "country_ko": dest["country_name_ko"],
+                "country_en": dest["country_name_en"],
+                "flag": dest["flag"],
+                "region": dest["region"],
+                "region_en": REGION_EN.get(dest["region"], dest["region"]),
+                "popular": False,
+                "cities": [],
+                "caveat": caveats.get(code),
+                "source": localize_holiday_source(source_note(code), lang),
+            }
+        country = countries[code]
+        country["popular"] |= dest["popular"]
+        country["cities"].append({
+            "id": dest["id"],
+            "city_ko": dest["city_name_ko"],
+            "city_en": dest["city_name_en"],
+            "city_url": seo.city_path(dest),
+        })
+
+    events = []
+    for code, country in countries.items():
+        row = db.get_holidays(code) or {}
+        feed = merged_feed(code, row.get("holidays", []))
+        supplement_days = {h["date"] for h in SUPPLEMENTS.get(code, [])}
+        upcoming = country_events(country, feed, reference_date, supplement_days, lang=lang)
+        country.update(
+            holiday_state=calendar_state(code, upcoming, row.get("state")),
+            event_count=len(upcoming),
+            long_break_count=sum(e["is_long_break"] for e in upcoming),
+        )
+        events.extend(upcoming)
+    ordered = sorted(
+        countries.values(),
+        key=lambda c: (not c["popular"], c["country_en"] if is_en else c["country_ko"]),
+    )
+    events.sort(
+        key=lambda e: (
+            e["start_date"],
+            e["country_en"] if is_en else e["country_ko"],
+            (e["name_en"] or e["name_ko"]) if is_en else e["name_ko"],
+        )
+    )
+    months = sorted({m for e in events for m in (e["month"], e["end_date"][:7])})
+    return {
+        "lang": lang,
+        "page_meta": seo.holidays_tool_meta(lang=lang),
+        "reference_date": reference_date.isoformat(),
+        "last_sync_at": (db.get_latest_sync_log() or {}).get("finished_at"),
+        "freshness": {
+            "schedule_label": _schedule_label(lang),
+            "label": (
+                f"Official supplements verified: {VERIFIED_AT}"
+                if is_en
+                else f"공식 보강 자료 검수일: {VERIFIED_AT}"
+            ),
+            "verified_at": VERIFIED_AT,
+        },
+        "summary": {
+            "total_countries": len(ordered),
+            "total_cities": sum(len(c["cities"]) for c in ordered),
+            "covered_countries": sum(c["holiday_state"] in ("has_events", "confirmed_empty") for c in ordered),
+            "unsupported_countries": sum(c["holiday_state"] == "unsupported" for c in ordered),
+            "unavailable_countries": sum(c["holiday_state"] == "unavailable" for c in ordered),
+            "total_events": len(events),
+            "long_break_count": sum(e["is_long_break"] for e in events),
+            "months": months,
+        },
+        "countries": ordered,
+        "events": events,
+        "faqs": HOLIDAY_FAQS_EN if is_en else HOLIDAY_FAQS,
+    }
+
+
+def _cached_holidays_tool(lang: Lang) -> tuple[dict[str, Any], str]:
+    today = datetime.now(KST).date()
+    key = _cache_key("holidays_tool", today, lang)
+    cached = _cache_get(key)
+    if cached is not None:
+        return cached, "HIT"
+    payload = _build_holidays_tool(today, lang=lang)
+    _cache_set(key, payload)
+    return payload, "MISS"
+
+
+@app.get("/api/tools/holidays")
+def holidays_tool(
+    request: Request,
+    response: Response,
+    lang: str | None = Query(default=None, description="Display language (ko or en)"),
+) -> dict[str, Any]:
+    resolved_lang = resolve_lang(lang, request.headers.get("accept-language"))
+    payload, status = _cached_holidays_tool(resolved_lang)
+    response.headers["X-TripWiki-Cache"] = status
+    response.headers["Cache-Control"] = "public, max-age=60, s-maxage=600, stale-while-revalidate=3600"
+    response.headers["Vary"] = "Accept-Language"
+    return payload
+
+
 @app.get("/api/policies/{slug}")
 async def get_policy(
     slug: str,
@@ -1089,6 +1573,62 @@ async def llms() -> PlainTextResponse:
 async def ads_txt() -> PlainTextResponse:
     content = os.getenv("ADS_TXT_CONTENT", "")
     return PlainTextResponse(content) if content.strip() else PlainTextResponse("Not found\n", status_code=404)
+
+
+@app.api_route("/flights/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_flights_document(request: Request) -> RedirectResponse:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(seo.FLIGHTS_PATH + query, status_code=301)
+
+
+@app.api_route("/flights", methods=["GET", "HEAD"], include_in_schema=False)
+def flights_document(request: Request) -> HTMLResponse:
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    ranking, _ = _cached_flights_ranking(request.query_params.get("from"), lang)
+    html = seo.render_html(STATIC_DIR, ranking["page_meta"], seo.flights_body(ranking, lang=lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
+
+
+@app.api_route("/tools/voltage/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_voltage_tool(request: Request) -> RedirectResponse:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(seo.VOLTAGE_TOOL_PATH + query, status_code=301)
+
+
+@app.api_route("/tools/voltage", methods=["GET", "HEAD"], include_in_schema=False)
+def voltage_tool_document(request: Request) -> HTMLResponse:
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    payload, _ = _cached_voltage_tool(request.query_params.get("from"), lang)
+    html = seo.render_html(STATIC_DIR, payload["page_meta"], seo.voltage_tool_body(payload, lang=lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
+
+
+@app.api_route("/tools/entry/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_entry_tool(request: Request) -> RedirectResponse:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(seo.ENTRY_TOOL_PATH + query, status_code=301)
+
+
+@app.api_route("/tools/entry", methods=["GET", "HEAD"], include_in_schema=False)
+def entry_tool_document(request: Request) -> HTMLResponse:
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    payload, _ = _cached_entry_tool(lang)
+    html = seo.render_html(STATIC_DIR, payload["page_meta"], seo.entry_tool_body(payload, lang=lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
+
+
+@app.api_route("/tools/holidays/", methods=["GET", "HEAD"], include_in_schema=False)
+def redirect_holidays_tool(request: Request) -> RedirectResponse:
+    query = f"?{request.url.query}" if request.url.query else ""
+    return RedirectResponse(seo.HOLIDAYS_TOOL_PATH + query, status_code=301)
+
+
+@app.api_route("/tools/holidays", methods=["GET", "HEAD"], include_in_schema=False)
+def holidays_tool_document(request: Request) -> HTMLResponse:
+    lang = resolve_lang(request.query_params.get("lang"), request.headers.get("accept-language"))
+    payload, _ = _cached_holidays_tool(lang)
+    html = seo.render_html(STATIC_DIR, payload["page_meta"], seo.holidays_tool_body(payload, lang=lang), lang=lang)
+    return HTMLResponse(html, headers={"Vary": "Accept-Language"})
 
 
 @app.api_route("/", methods=["GET", "HEAD"], include_in_schema=False)

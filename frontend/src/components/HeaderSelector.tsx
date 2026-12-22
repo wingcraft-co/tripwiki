@@ -3,14 +3,22 @@ import { PanelsTopLeft, Pause, Play, Search, Star, X } from "lucide-react";
 import type { DestinationCompact } from "../types";
 import { BRAND_TAGLINE, BRAND_TAGLINE_EN } from "../config/brand";
 import { cityName, countryName, regionName, type Lang } from "../utils/i18n";
-import { cityHref, type FollowLink } from "../utils/routes";
+import { HUB_PATHS, cityHref, type FollowLink, type HubId } from "../utils/routes";
 import { BrandMark } from "./BrandMark";
 import { CountryFlag } from "./CountryFlag";
+
+const HUB_ITEMS: { id: HubId; href: string; ko: string; en: string }[] = [
+  { id: "flights", href: HUB_PATHS.flights, ko: "항공권 순위", en: "Flight Deals" },
+  { id: "voltage", href: HUB_PATHS.voltage, ko: "전압·어댑터", en: "Voltage & Plugs" },
+  { id: "entry", href: HUB_PATHS.entry, ko: "입국·무비자", en: "Entry Rules" },
+  { id: "holidays", href: HUB_PATHS.holidays, ko: "현지 연휴", en: "Local Holidays" },
+];
 
 interface Props {
   destinations: DestinationCompact[];
   selectedDest: string;
   isBriefing?: boolean;
+  activeHub?: HubId | null;
   lang: Lang;
   onChangeLang: (lang: Lang) => void;
   onConfigure: () => void;
@@ -23,6 +31,7 @@ export function HeaderSelector({
   destinations,
   selectedDest,
   isBriefing = true,
+  activeHub = null,
   lang,
   onChangeLang,
   favorites,
@@ -120,6 +129,21 @@ export function HeaderSelector({
             </button>
           </div>
         </div>
+        <nav className="tb-hub-bar" aria-label={en ? "Comparison tools" : "비교 허브"}>
+          <div className="tb-wrap tb-hub-bar-inner">
+            {HUB_ITEMS.map((item) => (
+              <a
+                key={item.id}
+                href={item.href}
+                onClick={onNavigate}
+                className="tb-hub-link"
+                aria-current={activeHub === item.id ? "page" : undefined}
+              >
+                {en ? item.en : item.ko}
+              </a>
+            ))}
+          </div>
+        </nav>
         {current && (
           <dialog
             ref={dialog}

@@ -8,6 +8,10 @@ import { LayoutEditorModal } from "./components/LayoutEditorModal";
 import { EntryDecision } from "./components/EntryDecision";
 import { CurrencyExchange, LocalEssentials, LocalHolidays, LocalWeather, MOFA, SafetyBrief, US_ADVISORIES } from "./components/TravelConditions";
 import { CityGuideSection } from "./components/CityGuideSection";
+import { FlightsRankingPage } from "./components/FlightsRankingPage";
+import { VoltageToolPage } from "./components/VoltageToolPage";
+import { EntryToolPage } from "./components/EntryToolPage";
+import { HolidaysToolPage } from "./components/HolidaysToolPage";
 import { FlightPriceTracker } from "./components/FlightPriceTracker";
 import { PackingSection } from "./components/PackingSection";
 import { CountryPicksStrip, CoupangBottomBanner, TravelBrandsStrip, TravelPartnersStrip } from "./components/AffiliateBlocks";
@@ -15,7 +19,7 @@ import { ReservedAd } from "./components/ReservedAd";
 import { BrandMark } from "./components/BrandMark";
 import { BRAND_DOMAIN, BRAND_TAGLINE, BRAND_TAGLINE_EN } from "./config/brand";
 import { PolicyPage } from "./components/PolicyPage";
-import { applyPageMeta, cityAt, cityHref, followLocalLink, getPolicyLinks, isPolicyPath, type FollowLink } from "./utils/routes";
+import { applyPageMeta, cityAt, cityHref, followLocalLink, getPolicyLinks, hubAt, isPolicyPath, type FollowLink } from "./utils/routes";
 import { formatSyncTimeKst } from "./utils/time";
 import { initAnalytics, trackEvent } from "./utils/analytics";
 import { cityName, countryName, inferDefaultOrigin, originName, readInitialLang, saveLang, type Lang } from "./utils/i18n";
@@ -67,7 +71,10 @@ export default function App() {
   const [refreshFeedback, setRefreshFeedback] = useState<Partial<Record<"weather" | "fx", RefreshFeedback>>>({});
 
   const policyPath = isPolicyPath(pathname) ? pathname : null;
-  const isBriefing = !policyPath;
+  const activeHub = hubAt(pathname);
+  const isBriefing = !policyPath && !activeHub;
+  // Direct hub visits also need the server's analytics IDs, not a city briefing.
+  const needsBootstrap = isBriefing || Boolean(activeHub);
   const explicitCity = cityAt(pathname);
   const requestedOrigin = queryOrigin ?? savedOrigin;
   const fallbackOrigin = en ? "US" : "KR";
@@ -95,7 +102,7 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!isBriefing || validBootstrap) return;
+    if (!needsBootstrap || validBootstrap) return;
     const controller = new AbortController();
     setBootstrapError(null);
     async function load() {
@@ -112,7 +119,7 @@ export default function App() {
     }
     void load();
     return () => controller.abort();
-  }, [isBriefing, validBootstrap, lang, en, attempt]);
+  }, [needsBootstrap, validBootstrap, lang, en, attempt]);
 
   useEffect(() => {
     if (!canLoadTrip) return;
@@ -194,7 +201,10 @@ export default function App() {
     if (pathname === path) return;
     setSafetyOverride(null);
     const next = new URL(path, window.location.origin);
-    if (queryOrigin && id) next.searchParams.set("from", originCode);
+    const targetHub = hubAt(path);
+    if (queryOrigin && (id || targetHub === "flights" || targetHub === "voltage")) {
+      next.searchParams.set("from", requestedOrigin);
+    }
     window.history.pushState(null, "", next);
     setRoute(next);
     if (keepSection) setFocusRequest("entry");
@@ -206,14 +216,14 @@ export default function App() {
   const onNavigate: FollowLink = (event) => followLocalLink(event, (path) => navigate(path));
   const [focusRequest, setFocusRequest] = useState<"title" | "entry" | "safety" | null>(null);
   useEffect(() => {
-    if (!focusRequest || (!policyPath && !currentBriefing)) return;
+    if (!focusRequest || (isBriefing && !currentBriefing)) return;
     const target = document.querySelector<HTMLElement>(
       focusRequest === "entry" ? "#entry select" : focusRequest === "safety" ? "#safety" : "main h1"
     );
     target?.focus();
     if (focusRequest === "safety") target?.scrollIntoView({ block: "start" });
     setFocusRequest(null);
-  }, [policyPath, currentBriefing, focusRequest]);
+  }, [isBriefing, currentBriefing, focusRequest]);
 
   useEffect(() => {
     setRefreshingScope(null);
@@ -349,12 +359,13 @@ export default function App() {
                 onPassport={setPassport}
                 onOrigin={(code) => handleSelectOrigin(code, true)}
                 onDestination={(id) => navigate(cityHref(id), true)}
+                onFollowLink={onNavigate}
               />
             </section>
           ),
-          holidays: <LocalHolidays trip={currentBriefing} lang={lang} />,
+          holidays: <LocalHolidays trip={currentBriefing} lang={lang} onFollowLink={onNavigate} />,
           safety: <SafetyBrief trip={currentBriefing} lang={lang} />,
-          living: <LocalEssentials trip={currentBriefing} lang={lang} />,
+          living: <LocalEssentials trip={currentBriefing} lang={lang} onFollowLink={onNavigate} />,
           packing: (
             <PackingSection
               key={`${destId}/${originCode}/${lang}`}
@@ -370,18 +381,30 @@ export default function App() {
             />
           ),
           guide: <CityGuideSection destination={currentBriefing.destination} guide={currentBriefing.city_guide} fx={currentBriefing.fx} lang={lang} />,
-          flights: <FlightPriceTracker trip={currentBriefing} lang={lang} />,
+          flights: <FlightPriceTracker trip={currentBriefing} lang={lang} onFollowLink={onNavigate} />,
         }
       : null;
 
   const policyLinks = getPolicyLinks(lang);
   const partnersDisclosure = currentBriefing?.travel_partners_disclosure || currentBriefing?.coupang_disclosure;
 
+  const hubView =
+    activeHub === "flights" ? (
+      <FlightsRankingPage originCode={originCode} lang={lang} onOrigin={handleSelectOrigin} onFollowLink={onNavigate} />
+    ) : activeHub === "voltage" ? (
+      <VoltageToolPage originCode={requestedOrigin} lang={lang} onOrigin={handleSelectOrigin} onFollowLink={onNavigate} />
+    ) : activeHub === "entry" ? (
+      <EntryToolPage passport={passport} lang={lang} onPassport={setPassport} onFollowLink={onNavigate} />
+    ) : activeHub === "holidays" ? (
+      <HolidaysToolPage lang={lang} onFollowLink={onNavigate} />
+    ) : null;
+
   return (
     <div className="tb-book">
       <HeaderSelector
         destinations={isBriefing ? validBootstrap?.destinations ?? [] : []}
         isBriefing={isBriefing}
+        activeHub={activeHub}
         lang={lang}
         onChangeLang={handleChangeLang}
         onConfigure={() => setEditing(true)}
@@ -390,7 +413,7 @@ export default function App() {
         onNavigate={onNavigate}
         onToggleFavorite={handleToggleFavorite}
       />
-      {policyPath ? (
+      {hubView ?? (policyPath ? (
         <PolicyPage key={`${policyPath}-${lang}`} path={policyPath} lang={lang} onNavigate={onNavigate} />
       ) : (
         <main className="tb-wrap" id="tb-main">
@@ -620,7 +643,7 @@ export default function App() {
             />
           )}
         </main>
-      )}
+      ))}
       <footer className="tb-footer">
         <div className={policyPath ? "document-shell tb-footer-grid" : "tb-wrap tb-footer-grid"}>
           <div>

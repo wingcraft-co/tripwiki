@@ -1,6 +1,7 @@
 import type { FlightPriceInfo, TripBriefingResponse } from "../types";
 import type { Lang } from "../utils/i18n";
 import { trackEvent } from "../utils/analytics";
+import { HUB_PATHS, type FollowLink } from "../utils/routes";
 
 function roundDisplayFare(amount: number, currency: string): number {
   const val = Math.round(amount);
@@ -67,7 +68,15 @@ function PriceGauge({ price, lang }: { price: FlightPriceInfo; lang: Lang }) {
 }
 
 /** L2 unified soft-card layout: header inside soft card, white inset price/gauge panel, clean action footer. */
-export function FlightPriceTracker({ trip, lang = "ko" }: { trip: TripBriefingResponse; lang?: Lang }) {
+export function FlightPriceTracker({
+  trip,
+  lang = "ko",
+  onFollowLink,
+}: {
+  trip: TripBriefingResponse;
+  lang?: Lang;
+  onFollowLink?: FollowLink;
+}) {
   const en = lang === "en";
   const search = trip.flight_search;
   const price = search?.price;
@@ -237,6 +246,11 @@ export function FlightPriceTracker({ trip, lang = "ko" }: { trip: TripBriefingRe
       )}
 
       {search?.destination.note && <p className="tb-flight-note">{search.destination.note}</p>}
+      {onFollowLink && (
+        <a className="tb-link tb-hub-all" href={HUB_PATHS.flights} onClick={onFollowLink}>
+          {en ? "Compare flight fares across all cities →" : "39개 도시 항공권 시세 전체 비교 →"}
+        </a>
+      )}
     </section>
   );
 }

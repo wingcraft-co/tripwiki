@@ -4,6 +4,7 @@ import { cityName, type Lang } from "../utils/i18n";
 import { formatShortWeekday, getAqiMeta, getOutfitTip, getWeatherMeta } from "../utils/time";
 import { WeatherIcon } from "./WeatherIcon";
 import { trackEvent } from "../utils/analytics";
+import { HUB_PATHS, type FollowLink } from "../utils/routes";
 
 function FreshnessFooter({
   item,
@@ -392,7 +393,15 @@ export function CurrencyExchange({
   );
 }
 
-export function LocalEssentials({ trip, lang = "ko" }: { trip: TripBriefingResponse; lang?: Lang }) {
+export function LocalEssentials({
+  trip,
+  lang = "ko",
+  onFollowLink,
+}: {
+  trip: TripBriefingResponse;
+  lang?: Lang;
+  onFollowLink?: FollowLink;
+}) {
   const en = lang === "en";
   const d = trip.destination;
   const pin = en
@@ -449,6 +458,11 @@ export function LocalEssentials({ trip, lang = "ko" }: { trip: TripBriefingRespo
           </dd>
         </div>
       </dl>
+      {onFollowLink && (
+        <a className="tb-link tb-hub-all" href={HUB_PATHS.voltage} onClick={onFollowLink}>
+          {en ? "Compare voltage & plugs across all destinations →" : "국가별 전압·돼지코 전체 비교 →"}
+        </a>
+      )}
     </section>
   );
 }
@@ -464,7 +478,15 @@ function HolidayName({ day, lang = "ko" }: { day: PublicHoliday; lang?: Lang }) 
   );
 }
 
-export function LocalHolidays({ trip, lang = "ko" }: { trip: TripBriefingResponse; lang?: Lang }) {
+export function LocalHolidays({
+  trip,
+  lang = "ko",
+  onFollowLink,
+}: {
+  trip: TripBriefingResponse;
+  lang?: Lang;
+  onFollowLink?: FollowLink;
+}) {
   const en = lang === "en";
   const { destination, holidays_state: state, holidays } = trip;
   const today = localDate(destination.timezone);
@@ -511,6 +533,11 @@ export function LocalHolidays({ trip, lang = "ko" }: { trip: TripBriefingRespons
         </p>
       )}
       <FreshnessFooter item={trip.freshness?.items.holidays} lang={lang} />
+      {onFollowLink && (
+        <a className="tb-link tb-hub-all" href={HUB_PATHS.holidays} onClick={onFollowLink}>
+          {en ? "Open 24-country public holiday calendar →" : "24개국 해외 현지 연휴 캘린더 전체 보기 →"}
+        </a>
+      )}
     </section>
   );
 }

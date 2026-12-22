@@ -10,7 +10,9 @@ from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element, SubElement, tostring
 
 from .city_guides import get_city_guide
+from .entry_rules import ENTRY_FAQS, ENTRY_FAQS_EN
 from .flight_prices import round_display_fare
+from .holidays import HOLIDAY_FAQS, HOLIDAY_FAQS_EN
 from .i18n import POLICIES_EN, US_ADVISORIES_URL, localize_advisory, localize_destination, localize_origin
 from .reliability import power_view
 from .seed_data import DESTINATIONS
@@ -117,6 +119,206 @@ def home_meta(lang: str = "ko") -> dict:
     )
 
 
+FLIGHTS_PATH = "/flights"
+VOLTAGE_TOOL_PATH = "/tools/voltage"
+ENTRY_TOOL_PATH = "/tools/entry"
+HOLIDAYS_TOOL_PATH = "/tools/holidays"
+
+VOLTAGE_TOOL_NAME = "국가별 전압·돼지코 어댑터 판정기"
+VOLTAGE_TOOL_NAME_EN = "Global Voltage & Plug Adapter Checker"
+ENTRY_TOOL_NAME = "한국 여권 무비자·전자입국신고서 비교"
+ENTRY_TOOL_NAME_EN = "Visa-Free & Digital Arrival Card Guide"
+HOLIDAYS_NAME = "해외여행 현지 주요 연휴 캘린더"
+HOLIDAYS_NAME_EN = "Global Public Holidays & Trip Overlap Checker"
+
+VOLTAGE_FAQS = [
+    {"question": "돼지코(어댑터)와 변압기는 무엇이 다른가요?",
+     "answer": "돼지코는 플러그 모양만 바꾸며 전압이나 주파수는 바꾸지 않습니다. 변압기는 전압을 바꿉니다. 꽂히는지와 별개로 기기의 입력 전압(V)과 주파수(Hz)가 현지 전원에 맞는지 확인하세요."},
+    {"question": "한국 220V 드라이기·고데기를 일본(100V)·미국(120V)에서 써도 되나요?",
+     "answer": "220V 전용이면 돼지코만 끼워 사용하지 마세요. 입력 라벨이 100–240V, 50/60Hz라면 현지 전원을 지원합니다. 전압 선택 스위치가 있다면 연결 전에 제조사 지침에 맞게 설정하고, 어댑터 허용 전류·전력도 확인하세요. 고출력 기기는 숙소 비치 제품이 대안입니다."},
+    {"question": "유럽 C타입 콘센트에 한국 F타입 플러그가 그대로 꽂히나요?",
+     "answer": "항상 맞지는 않습니다. 가는 C형 핀 전용 콘센트에는 더 굵은 F형 핀이 들어가지 않을 수 있고, C형 콘센트는 접지를 제공하지 않습니다. 억지로 꽂지 말고 접지가 필요한 기기는 접지를 유지하는 콘센트와 어댑터를 사용하세요."},
+    {"question": "일본 도쿄(50Hz)와 오사카(60Hz)의 주파수 차이는 신경 써야 하나요?",
+     "answer": "두 도시는 모두 100V지만 도쿄는 50Hz, 오사카는 60Hz입니다. 입력 라벨에 50/60Hz와 100V가 모두 포함된 기기는 두 곳의 전원을 지원합니다. 한 주파수 전용인 모터·타이머 기기는 제조사 안내를 확인하세요."},
+]
+VOLTAGE_FAQS_EN = [
+    {"question": "What is the difference between a plug adapter and a voltage converter?",
+     "answer": "A plug adapter only changes the pin shape and never converts voltage or frequency. Always check your device label for input voltage (V) and frequency (Hz)."},
+    {"question": "Can I use a single-voltage hair dryer or curling iron abroad with an adapter?",
+     "answer": "No. Unless the label says 100–240V (dual voltage), plugging a single-voltage heating appliance into a different voltage grid can damage it or cause a hazard."},
+    {"question": "Does Japan have different power frequencies in Tokyo and Osaka?",
+     "answer": "Yes. Both use 100V, but eastern Japan (Tokyo) runs on 50Hz while western Japan (Osaka) runs on 60Hz. Modern 100–240V 50/60Hz chargers work in both."},
+    {"question": "Do Type C and Type F sockets always fit each other in Europe?",
+     "answer": "Not always. Narrow ungrounded Type C sockets may not accept thicker Type F pins, and they do not provide grounding. Check before forcing a plug."},
+]
+
+
+def _format_fare(value: int | None, currency: str, lang: str = "ko") -> str:
+    if value is None:
+        return "No cached fare" if lang == "en" else "시세 미확인"
+    if currency == "KRW" and lang == "ko":
+        return f"약 {value:,}원"
+    if currency == "USD":
+        return f"approx. ${value:,}" if lang == "en" else f"약 ${value:,}"
+    return f"approx. {value:,} {currency}" if lang == "en" else f"약 {value:,} {currency}"
+
+
+def flights_meta(routes=None, lang: str = "ko") -> dict:
+    if routes is None:
+        routes = [
+            {"city_ko": d["city_name_ko"], "city_en": d["city_name_en"], "city_url": city_path(d)}
+            for d in sorted(DESTINATIONS, key=lambda d: d["city_name_en" if lang == "en" else "city_name_ko"])
+            if d["id"] != ("us-newyork" if lang == "en" else "kr-seoul")
+        ]
+    count = len(routes)
+    if lang == "en":
+        name = "Live Flight Fare Ranking"
+        def schema_en(base, url):
+            return [
+                {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": "en",
+                 "mainEntity": {"@id": url + "#routes"}},
+                {"@type": "ItemList", "@id": url + "#routes", "numberOfItems": count,
+                 "itemListElement": [{"@type": "ListItem", "position": i, "name": r.get("city_en") or r["city_ko"],
+                                      "url": base + r["city_url"]} for i, r in enumerate(routes, 1)]},
+                {"@type": "BreadcrumbList", "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"},
+                    {"@type": "ListItem", "position": 2, "name": name, "item": url}]},
+            ]
+        return page_meta(
+            f"{name} | Compare {count} Round-Trip Fares — {SITE_ALT_NAME}",
+            f"Compare daily cached round-trip fares across {count} destinations against each route's typical price.",
+            FLIGHTS_PATH,
+            schema_en,
+        )
+    name = "지금 싼 해외 항공권 순위"
+    def schema(base, url):
+        return [
+            {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": "ko",
+             "mainEntity": {"@id": url + "#routes"}},
+            {"@type": "ItemList", "@id": url + "#routes", "numberOfItems": count,
+             "itemListElement": [{"@type": "ListItem", "position": i, "name": r["city_ko"],
+                                  "url": base + r["city_url"]} for i, r in enumerate(routes, 1)]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": name, "item": url}]},
+        ]
+    return page_meta(
+        f"{name} | {count}개 도시 직항 왕복 시세 비교 — {SITE_NAME}",
+        f"출발지 기준 해외 {count}개 도시의 직항 우선 왕복 시세를 노선별 평소 가격과 비교하세요. "
+        "최근 수집한 가격의 차이, 관측일, 직항·경유 여부를 확인할 수 있습니다.",
+        FLIGHTS_PATH,
+        schema,
+    )
+
+
+def voltage_tool_meta(lang: str = "ko") -> dict:
+    if lang == "en":
+        def schema_en(base, url):
+            return [
+                {"@type": "WebPage", "name": VOLTAGE_TOOL_NAME_EN, "url": url, "inLanguage": "en"},
+                {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                    {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                        "@type": "Answer", "text": qa["answer"]}} for qa in VOLTAGE_FAQS_EN]},
+                {"@type": "BreadcrumbList", "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"},
+                    {"@type": "ListItem", "position": 2, "name": VOLTAGE_TOOL_NAME_EN, "item": url}]},
+            ]
+        return page_meta(
+            f"{VOLTAGE_TOOL_NAME_EN} | 40 Cities Power Guide — {SITE_ALT_NAME}",
+            "Check plug pin compatibility, voltage, and frequency (50Hz/60Hz) from your home country across global destinations.",
+            VOLTAGE_TOOL_PATH,
+            schema_en,
+        )
+    def schema(base, url):
+        return [
+            {"@type": "WebPage", "name": VOLTAGE_TOOL_NAME, "url": url, "inLanguage": "ko"},
+            {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                    "@type": "Answer", "text": qa["answer"]}} for qa in VOLTAGE_FAQS]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": VOLTAGE_TOOL_NAME, "item": url}]},
+        ]
+    return page_meta(
+        f"{VOLTAGE_TOOL_NAME} | 24개국 39개 도시 플러그 총정리 — {SITE_NAME}",
+        "한국 출발 기준 24개국 39개 도시의 전압·주파수·플러그를 비교하세요. 출발국을 바꾸면 핀 어댑터 필요 여부와 기기 입력 전압 확인 사항을 다시 판정합니다.",
+        VOLTAGE_TOOL_PATH,
+        schema,
+    )
+
+
+def entry_tool_meta(lang: str = "ko") -> dict:
+    if lang == "en":
+        def schema_en(base, url):
+            return [
+                {"@type": "WebPage", "url": url, "name": ENTRY_TOOL_NAME_EN, "inLanguage": "en"},
+                {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                    {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                        "@type": "Answer", "text": qa["answer"]}} for qa in ENTRY_FAQS_EN]},
+                {"@type": "BreadcrumbList", "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"},
+                    {"@type": "ListItem", "position": 2, "name": ENTRY_TOOL_NAME_EN, "item": url}]},
+            ]
+        return page_meta(
+            f"{ENTRY_TOOL_NAME_EN} | Official Portals for 24 Destinations — {SITE_ALT_NAME}",
+            "Compare digital arrival cards, eTA/ESTA portals, and official immigration links across 24 destinations.",
+            ENTRY_TOOL_PATH,
+            schema_en,
+        )
+    def schema(base, url):
+        return [
+            {"@type": "WebPage", "url": url, "name": ENTRY_TOOL_NAME, "inLanguage": "ko"},
+            {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                    "@type": "Answer", "text": qa["answer"]}} for qa in ENTRY_FAQS]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": ENTRY_TOOL_NAME, "item": url}]},
+        ]
+    return page_meta(
+        f"{ENTRY_TOOL_NAME} | 24개국 TDAC·TWAC·ESTA 총정리 — {SITE_NAME}",
+        "대한민국 일반여권 단기 관광 기준으로 24개 국가와 지역의 무비자 체류 조건, 전자신고 비용, 제출 시기와 검수일을 비교하고 공식 신청처를 확인하세요.",
+        ENTRY_TOOL_PATH,
+        schema,
+    )
+
+
+def holidays_tool_meta(lang: str = "ko") -> dict:
+    if lang == "en":
+        def schema_en(base, url):
+            return [
+                {"@type": "WebPage", "name": HOLIDAYS_NAME_EN, "url": url, "inLanguage": "en"},
+                {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                    {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                        "@type": "Answer", "text": qa["answer"]}} for qa in HOLIDAY_FAQS_EN]},
+                {"@type": "BreadcrumbList", "itemListElement": [
+                    {"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"},
+                    {"@type": "ListItem", "position": 2, "name": HOLIDAYS_NAME_EN, "item": url}]},
+            ]
+        return page_meta(
+            f"{HOLIDAYS_NAME_EN} | 24 Destinations Calendar — {SITE_ALT_NAME}",
+            "Check upcoming public holidays, 3+ day breaks, and regional closures across 24 destinations against your travel dates.",
+            HOLIDAYS_TOOL_PATH,
+            schema_en,
+        )
+    def schema(base, url):
+        return [
+            {"@type": "WebPage", "name": HOLIDAYS_NAME, "url": url, "inLanguage": "ko"},
+            {"@type": "FAQPage", "@id": url + "#faq", "mainEntity": [
+                {"@type": "Question", "name": qa["question"], "acceptedAnswer": {
+                    "@type": "Answer", "text": qa["answer"]}} for qa in HOLIDAY_FAQS]},
+            {"@type": "BreadcrumbList", "itemListElement": [
+                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 2, "name": HOLIDAYS_NAME, "item": url}]},
+        ]
+    return page_meta(
+        f"{HOLIDAYS_NAME} | 24개국 춘절·뗏·송끄란·골든위크 총정리 — {SITE_NAME}",
+        "여행 일정과 겹치는 현지 연휴를 월별로 확인하세요. 24개 국가·지역의 도시별 적용 범위, 3일 이상 이어지는 휴일, 예정일과 공식 보강 출처를 안내합니다.",
+        HOLIDAYS_TOOL_PATH,
+        schema,
+    )
+
+
 def city_meta(dest: dict, lang: str = "ko") -> dict:
     if lang == "en":
         city = dest["city_name_en"]
@@ -193,13 +395,271 @@ def city_index(destinations, lang: str = "ko") -> str:
 
 def home_body(lang: str = "ko") -> str:
     if lang == "en":
+        hubs = " | ".join(
+            link(label, path)
+            for label, path in (
+                ("Flight Fare Ranking", FLIGHTS_PATH),
+                (VOLTAGE_TOOL_NAME_EN, VOLTAGE_TOOL_PATH),
+                (ENTRY_TOOL_NAME_EN, ENTRY_TOOL_PATH),
+                (HOLIDAYS_NAME_EN, HOLIDAYS_TOOL_PATH),
+            )
+        )
         return document_body(
             f'<h1>{SITE_ALT_NAME}</h1><p>Choose a destination to compare time difference, weather, exchange rates, voltage, holidays, and travel advisories.</p>'
+            f'<nav aria-label="Travel Tools"><p>{hubs}</p></nav>'
             f'<nav aria-label="Destinations"><h2>Destinations</h2>{city_index(DESTINATIONS, lang="en")}</nav>',
             lang="en",
         )
+    hubs = " | ".join(
+        link(label, path)
+        for label, path in (
+            ("해외 항공권 시세 순위", FLIGHTS_PATH),
+            ("국가별 전압과 어댑터 확인", VOLTAGE_TOOL_PATH),
+            ("한국 여권 무비자 및 전자입국신고서 비교", ENTRY_TOOL_PATH),
+            (HOLIDAYS_NAME, HOLIDAYS_TOOL_PATH),
+        )
+    )
     return document_body(f'<h1>{SITE_NAME}</h1><p>시차, 날씨, 전압, 입국과 안전 정보를 확인할 여행지를 선택하세요.</p>'
+                         f'<nav aria-label="비교 도구"><p>{hubs}</p></nav>'
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
+
+
+def flights_body(ranking: dict, lang: str = "ko") -> str:
+    s = ranking["summary"]
+    currency = ranking["origin"]["currency"]
+    schedule = escape(ranking["freshness"]["schedule_label"])
+    observed = escape(ranking["observed_date"] or ("None yet" if lang == "en" else "아직 없음"))
+    origin_label = escape(ranking["origin"]["label"])
+    rows = []
+    for route in ranking["routes"]:
+        price = route["price"]
+        city = route["city_en"] if lang == "en" else route["city_ko"]
+        if price["state"] == "available":
+            if lang == "en":
+                direct = {True: "Direct", False: "1+ stop", None: "Stops unknown"}[price.get("is_direct")]
+                diff = price.get("diff_pct")
+                comparison = f"{diff:+}% vs typical" if diff is not None else "No baseline"
+                stale = " · cached snapshot" if price["is_stale"] else ""
+                day = escape(price["observed_date"])
+                details = f'{_format_fare(route["display_today_price"], currency, "en")} · {comparison} · {direct} · <time datetime="{day}">{day}</time>{stale}'
+            else:
+                direct = {True: "직항", False: "경유", None: "직항 여부 미확인"}[price.get("is_direct")]
+                diff = price.get("diff_pct")
+                comparison = f"평균 대비 {diff:+}%" if diff is not None else "평균 대비 차이 미확인"
+                stale = " · 이전 캐시" if price["is_stale"] else ""
+                day = escape(price["observed_date"])
+                details = f'{_format_fare(route["display_today_price"], currency, "ko")} · {comparison} · {direct} · <time datetime="{day}">{day}</time> 관측{stale}'
+        else:
+            if lang == "en":
+                details = "No cached fare" if price["state"] == "unavailable" else "Fare API not configured"
+            else:
+                details = "캐시된 시세 없음" if price["state"] == "unavailable" else "시세 API 미설정"
+        outbound_links = [
+            f'<a href="{escape(route["google_flights_url"])}" rel="noopener noreferrer">{"Google Flights" if lang == "en" else "Google 항공편"}</a>'
+        ]
+        if price.get("affiliate_url"):
+            aff_label = "Check on Aviasales (affiliate)" if lang == "en" else "Aviasales에서 확인 (제휴)"
+            outbound_links.append(
+                f'<a href="{escape(price["affiliate_url"])}" rel="sponsored noopener noreferrer">{aff_label}</a>'
+            )
+        rows.append(
+            f'<li>{link(city, route["city_url"])} ({escape(route["airport_label"])}) — {details}. {" · ".join(outbound_links)}</li>'
+        )
+    if lang == "en":
+        return document_body(f'''
+            <nav aria-label="Breadcrumb">{link("Home", "/")} / Flight Fare Ranking</nav>
+            <h1>Live Flight Fare Ranking</h1>
+            <p>Round-trip reference fares from {origin_label}, sorted by savings vs. typical prices.
+            Updated {schedule}; not live checkout fares. Latest observation: {observed}.</p>
+            <section><h2>Summary</h2><p>{s["available_count"]} of {s["total_routes"]} routes available
+            ({s["cheap_count"]} lower, {s["normal_count"]} typical, {s["high_count"]} higher; {s["direct_count"]} direct).</p></section>
+            <section><h2>Routes</h2><p>{escape(ranking["travel_brands_disclosure"])}</p>
+            <ol id="routes">{"".join(rows)}</ol></section>
+        ''', lang="en")
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link("홈", "/")} / 항공권 순위</nav>
+        <h1>지금 싼 해외 항공권 순위</h1>
+        <p>{origin_label} 출발 왕복 시세를 노선별 평균 대비 저렴한 순으로 정렬합니다. 시세가 없는 도시는 마지막에 표시합니다.
+        {schedule} 수집 기준이며 실시간 예약 가격이 아닙니다. 최근 관측일: {observed}.</p>
+        <section><h2>시세 요약</h2><p>전체 {s['total_routes']}개 노선 중 시세 확인 {s['available_count']}개,
+        저렴 {s['cheap_count']}개 · 평균 수준 {s['normal_count']}개 · 높음 {s['high_count']}개.
+        직항 표본 {s['direct_count']}개 · 시세 미확인 {s['unavailable_count']}개.</p></section>
+        <section><h2>도시별 항공권 시세</h2><p>{escape(ranking['travel_brands_disclosure'])}</p>
+        <ol id="routes">{''.join(rows)}</ol></section>
+    ''')
+
+
+def voltage_tool_body(payload: dict, lang: str = "ko") -> str:
+    origin = payload["origin"]
+    en = lang == "en"
+    name = escape(origin["country_name_en"] if en else origin["country_name_ko"])
+    options = "".join(
+        f'<option value="{escape(o["code"])}"{" selected" if o["code"] == origin["code"] else ""}>'
+        f'{escape(o["country_name_en"] if en else o["country_name_ko"])}</option>'
+        for o in payload["origins"]
+    )
+    pin = (
+        {"adapter_needed": "Adapter required", "partial": "Partially compatible", "compatible": "Pins match"}
+        if en
+        else {"adapter_needed": "핀 어댑터 필요", "partial": "일부 핀만 호환", "compatible": "핀 규격 일치"}
+    )
+    electric = (
+        {"voltage_mismatch": "Voltage mismatch", "check_label": "Check device label", "compatible": "Nominal voltage matches"}
+        if en
+        else {"voltage_mismatch": "전압대 다름", "check_label": "기기 입력 라벨 확인", "compatible": "정격 전압 일치"}
+    )
+    rows = "".join(
+        f'<tr><th scope="row">{escape(i["country_en"] if en else i["country_ko"])} · {link(i["city_en"] if en else i["city_ko"], i["city_url"])}</th>'
+        f'<td>{escape(i["voltage"])}</td><td>{escape(" / ".join(i["plug_types"]))}</td>'
+        f'<td>{pin[i["pin_fit"]]}</td><td>{electric[i["electrical_fit"]]}</td></tr>'
+        for i in payload["items"]
+    )
+    faqs = "".join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload["faqs"])
+    adapter = payload["adapter_item"]
+    offer = ""
+    if adapter:
+        if en:
+            offer = (
+                f'<section><h2>Universal Adapter</h2><p>{escape(payload["adapter_disclosure"])}</p>'
+                f'<p><a href="{escape(adapter["url"])}" rel="sponsored noopener noreferrer">{escape(adapter["name"])}</a></p>'
+                f'<p>A plug adapter does not convert voltage.</p></section>'
+            )
+        else:
+            offer = (
+                f'<section><h2>멀티어댑터 안내</h2><p>{escape(payload["adapter_disclosure"])}</p>'
+                f'<p><a href="{escape(adapter["url"])}" rel="sponsored noopener noreferrer">{escape(adapter["name"])}</a></p>'
+                f'<p>멀티어댑터는 변압기가 아닙니다.</p></section>'
+            )
+    s = payload["summary"]
+    if en:
+        return document_body(f'''
+            <nav aria-label="Breadcrumb">{link("Home", "/")} / Voltage &amp; Plugs</nav><h1>{VOLTAGE_TOOL_NAME_EN}</h1>
+            <form method="get" action="{VOLTAGE_TOOL_PATH}"><label>Origin <select name="from">{options}</select></label>
+            <button type="submit">Check</button></form>
+            <p>{name} home power: {origin["voltage"]}V / {origin["frequency"]}Hz · Type {escape(" / ".join(origin["plug_types"]))}.</p>
+            <p>Check pin fit and voltage separately. A plug adapter never converts voltage or frequency.</p>
+            <table><caption>From {name}: {s["total_countries"]} countries, {s["total_cities"]} cities</caption>
+            <thead><tr><th scope="col">Destination</th><th scope="col">Voltage</th><th scope="col">Plugs</th>
+            <th scope="col">Pin Fit</th><th scope="col">Voltage</th></tr></thead><tbody>{rows}</tbody></table>
+            <section id="faq"><h2>FAQ</h2><dl>{faqs}</dl></section>{offer}
+        ''', lang="en")
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link("홈", "/")} / 전압·플러그</nav><h1>{VOLTAGE_TOOL_NAME}</h1>
+        <form method="get" action="{VOLTAGE_TOOL_PATH}"><label>출발국 <select name="from">{options}</select></label>
+        <button type="submit">다시 판정</button></form>
+        <p>{name} 기준 전원: {origin['voltage']}V / {origin['frequency']}Hz · {escape(' / '.join(origin['plug_types']))}형.</p>
+        <p>핀 모양과 전압은 별도로 확인하세요. 핀 규격이 맞아도 기기의 입력 라벨이 현지 전압과 주파수를 지원해야 합니다.</p>
+        <table><caption>{name} 출발 · {s['total_countries']}개국 {s['total_cities']}개 도시 전압·플러그 판정표</caption>
+        <thead><tr><th scope="col">국가·도시</th><th scope="col">전압·주파수</th><th scope="col">콘센트 형식</th>
+        <th scope="col">핀 어댑터 판정</th><th scope="col">전압 판정</th></tr></thead><tbody>{rows}</tbody></table>
+        <section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>{offer}
+    ''')
+
+
+def entry_tool_body(payload: dict, lang: str = "ko") -> str:
+    en = lang == "en"
+    rows = []
+    for i in payload["items"]:
+        cities = ", ".join(link(c["city_en"] if en else c["city_ko"], c["city_url"]) for c in i["cities"])
+        url = i["primary_link_url"]
+        official = (
+            f'<a href="{escape(url)}" rel="noopener noreferrer">{escape(i["primary_link_label"])}</a>'
+            if url
+            else ("Check official portal" if en else "공식 안내 확인 필요")
+        )
+        date = i["verified_at"]
+        if en:
+            review = f'<time datetime="{escape(date)}">{escape(date)}</time>' if date else "Reference only"
+            rows.append(
+                f'<tr><th scope="row">{escape(i["country_en"])}</th><td>{escape(i["category_label"])}</td>'
+                f'<td>{official}<br>{review}</td><td>{cities}</td></tr>'
+            )
+        else:
+            review = f'<time datetime="{escape(date)}">{escape(date)}</time>' if date else "미검수 (검수일 미기록)"
+            rows.append(f'''<tr><th scope="row">{escape(i['country_ko'])}</th>
+                <td>{escape(i['category_label'])}<br>{escape(i['stay_label'])}</td>
+                <td>{escape(i['system_name'])}<br>{escape(i['fee_label'])}<br>{escape(i['timing_label'])}</td>
+                <td>{escape(i['summary'])}</td><td>{official}<br>{review}</td><td>{cities}</td></tr>''')
+    faqs = "".join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload["faqs"])
+    s = payload["summary"]
+    if en:
+        return document_body(f'''
+            <nav aria-label="Breadcrumb">{link("Home", "/")} / Entry Rules</nav><h1>{ENTRY_TOOL_NAME_EN}</h1>
+            <p>{escape(payload["scope"]["notice"])}</p>
+            <table><caption>{s["total_countries"]} destinations, {s["total_cities"]} cities</caption>
+            <thead><tr><th scope="col">Destination</th><th scope="col">Category (KR passport)</th>
+            <th scope="col">Official Portal</th><th scope="col">City Briefings</th></tr></thead>
+            <tbody>{"".join(rows)}</tbody></table><section id="faq"><h2>FAQ</h2><dl>{faqs}</dl></section>
+        ''', lang="en")
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link('홈', '/')} / 입국 조건 비교</nav><h1>{ENTRY_TOOL_NAME}</h1>
+        <p>{escape(payload['scope']['notice'])}</p>
+        <table><caption>{s['total_countries']}개 국가·지역, {s['total_cities']}개 도시 입국 조건 (검수일 기록 {s['verified_count']}곳)</caption>
+        <thead><tr><th scope="col">국가·지역</th><th scope="col">입국 유형과 체류 조건</th>
+        <th scope="col">절차·비용·준비 시기</th><th scope="col">적용 범위와 예외</th>
+        <th scope="col">공식 안내와 검수일</th><th scope="col">도시별 가이드</th></tr></thead>
+        <tbody>{''.join(rows)}</tbody></table><section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>
+    ''')
+
+
+def holidays_tool_body(payload: dict, lang: str = "ko") -> str:
+    en = lang == "en"
+    monthly: dict[str, list[str]] = {}
+    long_breaks = []
+    for e in payload["events"]:
+        if en:
+            dates = e["start_date"] if e["duration_days"] == 1 else f'{e["start_date"]} ~ {e["end_date"]} ({e["duration_days"]} days)'
+            scope = " / " + escape(e["scope_note"]) if e["scope_note"] else ""
+            tentative = " (tentative)" if e["is_tentative"] else ""
+            title = escape(e["name_en"] or e["local_name"] or e["name_ko"])
+            row = f'<li>{dates}: {escape(e["country_en"])} — {title}{scope}{tentative}</li>'
+        else:
+            dates = e["start_date"] if e["duration_days"] == 1 else f'{e["start_date"]} ~ {e["end_date"]} ({e["duration_days"]}일)'
+            scope = " / " + escape(e["scope_note"]) if e["scope_note"] else ""
+            tentative = " (날짜 변동 가능)" if e["is_tentative"] else ""
+            row = f'<li>{dates}: {escape(e["country_ko"])} — {escape(e["name_ko"])}{scope}{tentative}</li>'
+        monthly.setdefault(e["month"], []).append(row)
+        if e["is_long_break"]:
+            long_breaks.append(row)
+    by_month = "".join(f'<section><h3>{escape(m)}</h3><ul>{"".join(rows)}</ul></section>' for m, rows in monthly.items())
+    states = (
+        {"has_events": "Listed", "confirmed_empty": "None in range", "unsupported": "Not supported", "unavailable": "Unavailable"}
+        if en
+        else {"has_events": "일정 수록", "confirmed_empty": "조회 범위 내 해당 일정 없음", "unsupported": "미지원", "unavailable": "수집 자료 없음"}
+    )
+    countries = []
+    for c in payload["countries"]:
+        cities = ", ".join(link(city["city_en"] if en else city["city_ko"], city["city_url"]) for city in c["cities"])
+        src = c["source"]
+        source = (
+            f'<p>{link(src["label"], src["url"])} ({"Verified" if en else "검수"} {escape(src["verified_at"])})</p>'
+            if src
+            else ""
+        )
+        caveat = f'<p>{escape(c["caveat"])}</p>' if c["caveat"] else ""
+        cname = c["country_en"] if en else c["country_ko"]
+        countries.append(f'<li>{escape(cname)}: {states[c["holiday_state"]]} — {cities}{caveat}{source}</li>')
+    faqs = "".join(f'<dt>{escape(q["question"])}</dt><dd>{escape(q["answer"])}</dd>' for q in payload["faqs"])
+    if en:
+        return document_body(f'''
+            <nav aria-label="Breadcrumb">{link("Home", "/")} / Local Holidays</nav><h1>{HOLIDAYS_NAME_EN}</h1>
+            <p>Upcoming public holidays from {escape(payload["reference_date"])} through next year.
+            Compare using local destination dates. Unsupported or unavailable does not mean no holidays.</p>
+            <section><h2>3+ Day Long Breaks</h2><ul>{"".join(long_breaks) or "<li>None listed</li>"}</ul></section>
+            <section><h2>Monthly Public Holidays</h2>{by_month or "<p>None listed</p>"}</section>
+            <section><h2>Coverage &amp; Sources</h2><p>Base feed: {link("Nager.Date", "https://date.nager.at/")}.</p><ul>{"".join(countries)}</ul></section>
+            <section id="faq"><h2>FAQ</h2><dl>{faqs}</dl></section>
+        ''', lang="en")
+    return document_body(f'''
+        <nav aria-label="현재 위치">{link('홈', '/')} / 연휴 캘린더</nav><h1>{HOLIDAYS_NAME}</h1>
+        <p>{escape(payload['reference_date'])} (한국 시간)부터 다음 해 말까지의 수록 일정입니다.
+        현지 날짜로 여행 기간과 비교하세요. 미지원 또는 미수집은 휴일이 없다는 뜻이 아닙니다.</p>
+        <section><h2>3일 이상 이어지는 연휴</h2><ul>{''.join(long_breaks) or '<li>수록된 연휴 없음</li>'}</ul></section>
+        <section><h2>월별 현지 공휴일</h2>{by_month or '<p>수록된 일정 없음</p>'}</section>
+        <section><h2>국가별 적용 도시와 출처</h2><p>기본 자료: {link('Nager.Date', 'https://date.nager.at/')}.
+        공식 보강 자료가 있는 날짜에는 해당 자료를 우선합니다.</p><ul>{''.join(countries)}</ul></section>
+        <section id="faq"><h2>자주 묻는 질문</h2><dl>{faqs}</dl></section>
+    ''')
 
 
 def city_body(
@@ -471,8 +931,15 @@ def render_html(static_dir: Path, meta: dict, body: str, *, lang: str = "ko") ->
 def sitemap_xml() -> bytes:
     base = public_base_url()
     tree = Element("urlset", xmlns="http://www.sitemaps.org/schemas/sitemap/0.9")
-    urls = [("/", None), *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
-            *((f"/{slug}", None) for slug in POLICIES)]
+    urls = [
+        ("/", None),
+        (FLIGHTS_PATH, None),
+        (VOLTAGE_TOOL_PATH, None),
+        (ENTRY_TOOL_PATH, None),
+        (HOLIDAYS_TOOL_PATH, None),
+        *((city_path(d), city_lastmod(d)) for d in DESTINATIONS),
+        *((f"/{slug}", None) for slug in POLICIES),
+    ]
     for path, updated in urls:
         element = SubElement(tree, "url")
         SubElement(element, "loc").text = base + path
@@ -490,5 +957,10 @@ def llms_text() -> str:
         f"# {SITE_NAME}", "", "> 출발지와 여행지의 시차, 날씨, 전압, 입국, 안전 정보를 비교하는 한국어 여행 준비 서비스.",
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
-        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)", *policies, "", "## 도시별 브리핑", "", *cities, "",
+        "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
+        f"- [해외 항공권 시세 순위]({base}{FLIGHTS_PATH}): 출발지별 직항 우선 왕복 시세와 평균 대비 가격 비교.",
+        f"- [{VOLTAGE_TOOL_NAME}]({base}{VOLTAGE_TOOL_PATH}): 출발국별 핀 호환 여부와 현지 전압·주파수 비교.",
+        f"- [{ENTRY_TOOL_NAME}]({base}{ENTRY_TOOL_PATH}): 단기 관광 입국 조건, 비용, 준비 시기와 공식 안내.",
+        f"- [{HOLIDAYS_NAME}]({base}{HOLIDAYS_TOOL_PATH}): 월별 연휴, 도시별 적용 범위와 미보강 안내.",
+        *policies, "", "## 도시별 브리핑", "", *cities, "",
     ])
