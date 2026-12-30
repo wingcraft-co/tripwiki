@@ -413,6 +413,9 @@ export interface FlightRankingSummary {
   high_count: number;
   unavailable_count: number;
   direct_count: number;
+  stops_count?: number;
+  history_baseline_count?: number;
+  annual_baseline_count?: number;
 }
 
 export interface FlightRankingOriginOption {

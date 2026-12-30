@@ -120,6 +120,7 @@ def home_meta(lang: str = "ko") -> dict:
 
 
 FLIGHTS_PATH = "/flights"
+FLIGHTS_DIRECT_LINK_CITY_IDS = frozenset({"jp-fukuoka", "vn-danang", "th-chiangmai"})
 VOLTAGE_TOOL_PATH = "/tools/voltage"
 ENTRY_TOOL_PATH = "/tools/entry"
 HOLIDAYS_TOOL_PATH = "/tools/holidays"
@@ -163,7 +164,7 @@ def _format_fare(value: int | None, currency: str, lang: str = "ko") -> str:
     return f"approx. {value:,} {currency}" if lang == "en" else f"약 {value:,} {currency}"
 
 
-def flights_meta(routes=None, lang: str = "ko") -> dict:
+def flights_meta(routes=None, lang: str = "ko", *, observed_date=None, summary=None) -> dict:
     if routes is None:
         routes = [
             {"city_ko": d["city_name_ko"], "city_en": d["city_name_en"], "city_url": city_path(d)}
@@ -171,44 +172,40 @@ def flights_meta(routes=None, lang: str = "ko") -> dict:
             if d["id"] != ("us-newyork" if lang == "en" else "kr-seoul")
         ]
     count = len(routes)
-    if lang == "en":
-        name = "Live Flight Fare Ranking"
-        def schema_en(base, url):
-            return [
-                {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": "en",
-                 "mainEntity": {"@id": url + "#routes"}},
-                {"@type": "ItemList", "@id": url + "#routes", "numberOfItems": count,
-                 "itemListElement": [{"@type": "ListItem", "position": i, "name": r.get("city_en") or r["city_ko"],
-                                      "url": base + r["city_url"]} for i, r in enumerate(routes, 1)]},
-                {"@type": "BreadcrumbList", "itemListElement": [
-                    {"@type": "ListItem", "position": 1, "name": "Home", "item": base + "/"},
-                    {"@type": "ListItem", "position": 2, "name": name, "item": url}]},
-            ]
-        return page_meta(
-            f"{name} | Compare {count} Round-Trip Fares — {SITE_ALT_NAME}",
-            f"Compare daily cached round-trip fares across {count} destinations against each route's typical price.",
-            FLIGHTS_PATH,
-            schema_en,
-        )
-    name = "지금 싼 해외 항공권 순위"
+    en = lang == "en"
+    if en:
+        name = "Flight Fare Ranking"
+        title = f"{name} | {count} Direct-First Round-Trip Fares (Incl. Stops) — {SITE_ALT_NAME}"
+        description = ("Compare daily cached, direct-first (including stops) round-trip fares against each "
+                       "route's recent median or annual p75 reference.")
+        if observed_date:
+            description += f" Latest observation: {observed_date}."
+    else:
+        name = "지금 싼 해외 항공권 순위"
+        title = f"{name} | {count}개 도시 직항 우선(경유 포함) 왕복 시세 비교 — {SITE_NAME}"
+        description = "매일 수집한 직항 우선(경유 포함) 왕복 시세를 노선별 최근 이력 중앙값 또는 연간 기준가(p75)와 비교하세요."
+        if observed_date:
+            description += f" 최근 관측일: {observed_date}."
+    if summary and summary.get("available_count"):
+        direct, stops = summary["direct_count"], summary["stops_count"]
+        description += f" {direct} direct, {stops} with stops." if en else f" 직항 {direct}개 · 경유 {stops}개."
+
     def schema(base, url):
+        page = {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": lang,
+                "description": description, "mainEntity": {"@id": url + "#routes"}}
+        if observed_date:
+            page["dateModified"] = observed_date
         return [
-            {"@type": "CollectionPage", "url": url, "name": name, "inLanguage": "ko",
-             "mainEntity": {"@id": url + "#routes"}},
+            page,
             {"@type": "ItemList", "@id": url + "#routes", "numberOfItems": count,
-             "itemListElement": [{"@type": "ListItem", "position": i, "name": r["city_ko"],
+             "itemListElement": [{"@type": "ListItem", "position": i,
+                                  "name": (r.get("city_en") if en else None) or r["city_ko"],
                                   "url": base + r["city_url"]} for i, r in enumerate(routes, 1)]},
             {"@type": "BreadcrumbList", "itemListElement": [
-                {"@type": "ListItem", "position": 1, "name": "홈", "item": base + "/"},
+                {"@type": "ListItem", "position": 1, "name": "Home" if en else "홈", "item": base + "/"},
                 {"@type": "ListItem", "position": 2, "name": name, "item": url}]},
         ]
-    return page_meta(
-        f"{name} | {count}개 도시 직항 왕복 시세 비교 — {SITE_NAME}",
-        f"출발지 기준 해외 {count}개 도시의 직항 우선 왕복 시세를 노선별 평소 가격과 비교하세요. "
-        "최근 수집한 가격의 차이, 관측일, 직항·경유 여부를 확인할 수 있습니다.",
-        FLIGHTS_PATH,
-        schema,
-    )
+    return page_meta(title, description, FLIGHTS_PATH, schema)
 
 
 def voltage_tool_meta(lang: str = "ko") -> dict:
@@ -424,9 +421,51 @@ def home_body(lang: str = "ko") -> str:
                          f'<nav aria-label="도시 목록"><h2>도시 목록</h2>{city_index(DESTINATIONS)}</nav>')
 
 
+def _fare_context(price: dict, lang: str) -> str:
+    en = lang == "en"
+    direct = price.get("is_direct")
+    if direct is None:
+        stops = "Stops unknown" if en else "직항 여부 미확인"
+    elif en:
+        stops = "Direct" if direct else "1+ stop"
+    else:
+        stops = "직항" if direct else "경유 포함"
+    window = escape(price.get("window_label") or ("Round-trip" if en else "왕복"))
+    day = escape(price["observed_date"])
+    stamp = f'<time datetime="{day}">{day}</time>'
+    observed = f"Observed {stamp}" if en else f"관측일 {stamp}"
+    if price.get("is_stale"):
+        observed += " (older snapshot)" if en else " (이전 캐시)"
+    return f"{window} / {stops} / {observed}"
+
+
+def _fare_baseline(price: dict, lang: str) -> str:
+    return escape(price.get("baseline_label") or ("Reference fare" if lang == "en" else "기준 시세"))
+
+
+def _city_fare_html(dest: dict, origin: dict, flight: dict, lang: str) -> str:
+    price = flight.get("price") or {}
+    html = ""
+    if price.get("state") == "available":
+        currency = price["currency"]
+        today = _format_fare(round_display_fare(price["today_price"], currency), currency, lang)
+        typical = _format_fare(round_display_fare(price["typical_price"], currency), currency, lang)
+        label = "Fare" if lang == "en" else "시세"
+        html = (f'<p>{_fare_context(price, lang)} / {label} {escape(today)} '
+                f'({escape(price["status_label"])}, {_fare_baseline(price, lang)} {escape(typical)})</p>')
+    if origin.get("code") == "KR" and dest["id"] in FLIGHTS_DIRECT_LINK_CITY_IDS:
+        text = (f"Compare {dest['city_name_en']} round-trip fare in Flight Ranking" if lang == "en"
+                else f"{dest['city_name_ko']} 왕복 항공권 순위에서 비교하기")
+        href = f"{FLIGHTS_PATH}#route-{dest['id']}"
+        html += f"<p>{link(text, href)}</p>"
+    return html
+
+
 def flights_body(ranking: dict, lang: str = "ko") -> str:
     s = ranking["summary"]
     currency = ranking["origin"]["currency"]
+    legacy_annual = any(r["price"].get("baseline_kind") == "annual_p25" for r in ranking["routes"])
+    annual_basis = "p75 / p25" if legacy_annual else "p75"
     schedule = escape(ranking["freshness"]["schedule_label"])
     observed = escape(ranking["observed_date"] or ("None yet" if lang == "en" else "아직 없음"))
     origin_label = escape(ranking["origin"]["label"])
@@ -435,20 +474,14 @@ def flights_body(ranking: dict, lang: str = "ko") -> str:
         price = route["price"]
         city = route["city_en"] if lang == "en" else route["city_ko"]
         if price["state"] == "available":
-            if lang == "en":
-                direct = {True: "Direct", False: "1+ stop", None: "Stops unknown"}[price.get("is_direct")]
-                diff = price.get("diff_pct")
-                comparison = f"{diff:+}% vs typical" if diff is not None else "No baseline"
-                stale = " · cached snapshot" if price["is_stale"] else ""
-                day = escape(price["observed_date"])
-                details = f'{_format_fare(route["display_today_price"], currency, "en")} · {comparison} · {direct} · <time datetime="{day}">{day}</time>{stale}'
+            diff = price.get("diff_pct")
+            baseline = _fare_baseline(price, lang)
+            if diff is None:
+                comparison = "No baseline" if lang == "en" else "비교 불가"
             else:
-                direct = {True: "직항", False: "경유", None: "직항 여부 미확인"}[price.get("is_direct")]
-                diff = price.get("diff_pct")
-                comparison = f"평균 대비 {diff:+}%" if diff is not None else "평균 대비 차이 미확인"
-                stale = " · 이전 캐시" if price["is_stale"] else ""
-                day = escape(price["observed_date"])
-                details = f'{_format_fare(route["display_today_price"], currency, "ko")} · {comparison} · {direct} · <time datetime="{day}">{day}</time> 관측{stale}'
+                comparison = f"{diff:+}% vs {baseline}" if lang == "en" else f"{baseline} 대비 {diff:+}%"
+            fare = _format_fare(route["display_today_price"], currency, lang)
+            details = f"{escape(fare)} · {comparison} · {_fare_context(price, lang)}"
         else:
             if lang == "en":
                 details = "No cached fare" if price["state"] == "unavailable" else "Fare API not configured"
@@ -463,27 +496,34 @@ def flights_body(ranking: dict, lang: str = "ko") -> str:
                 f'<a href="{escape(price["affiliate_url"])}" rel="sponsored noopener noreferrer">{aff_label}</a>'
             )
         rows.append(
-            f'<li>{link(city, route["city_url"])} ({escape(route["airport_label"])}) — {details}. {" · ".join(outbound_links)}</li>'
+            f'<li id="route-{escape(route["dest_id"])}">{link(city, route["city_url"])} ({escape(route["airport_label"])}) — {details}. {" · ".join(outbound_links)}</li>'
         )
     if lang == "en":
         return document_body(f'''
             <nav aria-label="Breadcrumb">{link("Home", "/")} / Flight Fare Ranking</nav>
-            <h1>Live Flight Fare Ranking</h1>
-            <p>Round-trip reference fares from {origin_label}, sorted by savings vs. typical prices.
-            Updated {schedule}; not live checkout fares. Latest observation: {observed}.</p>
+            <h1>Flight Fare Ranking</h1>
+            <p>Direct-first (including stops) round-trip fares from {origin_label}, ranked by percentage difference from each route’s reference fare.
+            Latest observation: {observed}.</p>
             <section><h2>Summary</h2><p>{s["available_count"]} of {s["total_routes"]} routes available
-            ({s["cheap_count"]} lower, {s["normal_count"]} typical, {s["high_count"]} higher; {s["direct_count"]} direct).</p></section>
+            ({s["cheap_count"]} lower, {s["normal_count"]} near reference, {s["high_count"]} higher).
+            {s["direct_count"]} direct · {s["stops_count"]} with stops.</p>
+            <p>Recent median: {s["history_baseline_count"]} routes · Annual reference ({annual_basis}): {s["annual_baseline_count"]} routes.</p>
+            <p>We prioritize the 75th percentile (p75) of round-trip fares departing in 1–30 days, with regional stay lengths.
+            Cached fares are not checkout prices. Collection schedule: {schedule}.</p></section>
             <section><h2>Routes</h2><p>{escape(ranking["travel_brands_disclosure"])}</p>
             <ol id="routes">{"".join(rows)}</ol></section>
         ''', lang="en")
     return document_body(f'''
         <nav aria-label="현재 위치">{link("홈", "/")} / 항공권 순위</nav>
         <h1>지금 싼 해외 항공권 순위</h1>
-        <p>{origin_label} 출발 왕복 시세를 노선별 평균 대비 저렴한 순으로 정렬합니다. 시세가 없는 도시는 마지막에 표시합니다.
-        {schedule} 수집 기준이며 실시간 예약 가격이 아닙니다. 최근 관측일: {observed}.</p>
+        <p>{origin_label} 출발 직항 우선(경유 포함) 왕복 시세를 노선별 기준가 대비 저렴한 순으로 정렬합니다.
+        시세가 없는 도시는 마지막에 표시합니다. 최근 관측일: {observed}.</p>
         <section><h2>시세 요약</h2><p>전체 {s['total_routes']}개 노선 중 시세 확인 {s['available_count']}개,
-        저렴 {s['cheap_count']}개 · 평균 수준 {s['normal_count']}개 · 높음 {s['high_count']}개.
-        직항 표본 {s['direct_count']}개 · 시세 미확인 {s['unavailable_count']}개.</p></section>
+        저렴 {s['cheap_count']}개 · 기준가 수준 {s['normal_count']}개 · 높음 {s['high_count']}개.
+        직항 {s['direct_count']}개 · 경유 {s['stops_count']}개 · 시세 미확인 {s['unavailable_count']}개.</p>
+        <p>비교 기준: 최근 이력 중앙값 {s['history_baseline_count']}개 · 연간 기준가({annual_basis}) {s['annual_baseline_count']}개.</p>
+        <p>관측일에서 1~30일 뒤 출발하는 지역별 체류 조건의 왕복 운임 중 75백분위수(p75)를 대표가로 우선 사용합니다.
+        {schedule} 수집한 캐시 시세이며 실시간 결제 운임이 아닙니다.</p></section>
         <section><h2>도시별 항공권 시세</h2><p>{escape(ranking['travel_brands_disclosure'])}</p>
         <ol id="routes">{''.join(rows)}</ol></section>
     ''')
@@ -722,20 +762,7 @@ def city_body(
             f_orig = flight["origin"]
             f_dest = flight["destination"]
             f_note = f'<p>{escape(f_dest["note"])}</p>' if f_dest.get("note") else ""
-            f_price_html = ""
-            f_price = flight.get("price") or {}
-            if f_price.get("state") == "available" and f_price.get("today_price"):
-                currency_code = str(f_price.get("currency", ""))
-                today_val = round_display_fare(int(f_price["today_price"]), currency_code)
-                typical_val = round_display_fare(int(f_price["typical_price"]), currency_code)
-                fare_str = f"${today_val:,}" if currency_code == "USD" else f"{today_val:,} {currency_code}"
-                typical_str = f"${typical_val:,}" if currency_code == "USD" else f"{typical_val:,} {currency_code}"
-                window = f_price.get("window_label") or "Round-trip"
-                f_price_html = (
-                    f'<p>{escape(str(window))} approx. {escape(fare_str)} '
-                    f'({escape(str(f_price.get("status_label", "")))}, '
-                    f'{escape(str(f_price.get("baseline_label", "Average")))} approx. {escape(typical_str)})</p>'
-                )
+            f_price_html = _city_fare_html(dest, origin, flight, lang)
             flight_html = (
                 f'<section><h2>Flight Prices</h2>'
                 f'<p>{escape(f_orig["code"])} ({escape(f_orig["label"])}) → {escape(f_dest["code"])} ({escape(f_dest["label"])})</p>'
@@ -823,21 +850,7 @@ def city_body(
         f_hours = dest.get("flight_hours_from_kr") if origin.get("code") == "KR" else None
         f_time = f'<p>한국 출발 기준 예상 비행 시간: {escape(f_hours)}</p>' if f_hours else ""
         f_note = f'<p>{escape(f_dest["note"])}</p>' if f_dest.get("note") else ""
-        f_price_html = ""
-        f_price = flight.get("price") or {}
-        if f_price.get("state") == "available" and f_price.get("today_price"):
-            currency_code = str(f_price.get("currency", ""))
-            unit = "원" if currency_code == "KRW" else f" {currency_code}"
-            today_val = round_display_fare(int(f_price["today_price"]), currency_code)
-            typical_val = round_display_fare(int(f_price["typical_price"]), currency_code)
-            fare_str = f"{today_val:,}{unit}"
-            typical_str = f"{typical_val:,}{unit}"
-            window = f_price.get("window_label") or "왕복"
-            f_price_html = (
-                f'<p>{escape(str(window))} 시세 약 {escape(fare_str)} '
-                f'({escape(str(f_price.get("status_label", "")))}, '
-                f'{escape(str(f_price.get("baseline_label", "평균 시세")))} 약 {escape(typical_str)})</p>'
-            )
+        f_price_html = _city_fare_html(dest, origin, flight, lang)
         flight_html = (
             f'<section><h2>항공권 가격</h2>'
             f'<p>{escape(f_orig["code"])} ({escape(f_orig["label"])}) → {escape(f_dest["code"])} ({escape(f_dest["label"])})</p>'
@@ -958,7 +971,7 @@ def llms_text() -> str:
         "", f"{sources}에서 수집합니다. 기본 매일 오전 6시 30분(한국 시간)에 갱신을 시도합니다. "
         "입국 및 안전 정보의 원문 검수일은 자동 수집 시각과 별도이며, 미검수나 조회 실패를 표시합니다.",
         "", "## 서비스 및 정책", "", f"- [도시 목록]({base}/)",
-        f"- [해외 항공권 시세 순위]({base}{FLIGHTS_PATH}): 출발지별 직항 우선 왕복 시세와 평균 대비 가격 비교.",
+        f"- [해외 항공권 시세 순위]({base}{FLIGHTS_PATH}): 출발지별 직항 우선(경유 포함) 왕복 시세와 노선별 중앙값·연간 기준가 대비 가격 비교.",
         f"- [{VOLTAGE_TOOL_NAME}]({base}{VOLTAGE_TOOL_PATH}): 출발국별 핀 호환 여부와 현지 전압·주파수 비교.",
         f"- [{ENTRY_TOOL_NAME}]({base}{ENTRY_TOOL_PATH}): 단기 관광 입국 조건, 비용, 준비 시기와 공식 안내.",
         f"- [{HOLIDAYS_NAME}]({base}{HOLIDAYS_TOOL_PATH}): 월별 연휴, 도시별 적용 범위와 미보강 안내.",

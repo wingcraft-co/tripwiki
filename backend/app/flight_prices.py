@@ -471,33 +471,35 @@ def build_flight_price_view(
         typical_price = round(median(valid_history))
         baseline_kind = "history_days"
         baseline_count = len(valid_history)
-        baseline_label = f"Last {baseline_count}-day avg" if lang == "en" else f"최근 {baseline_count}일 평균 시세"
+        baseline_label = f"Last {baseline_count}-day median" if lang == "en" else f"최근 {baseline_count}일 중앙값"
     elif annual_p75 > 0:
         typical_price = annual_p75
         baseline_kind = "annual_p75"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "Annual avg" if lang == "en" else "연간 평균 시세"
+        baseline_label = "Annual reference (p75)" if lang == "en" else "연간 기준가(p75)"
     elif annual_p25 > 0 and p75_val <= 0:
         typical_price = annual_p25
         baseline_kind = "annual_p25"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "Annual avg" if lang == "en" else "연간 평균 시세"
+        baseline_label = "Annual reference (p25)" if lang == "en" else "연간 기준가(p25)"
     else:
         typical_price = int(latest.get("median_price") or today_price)
         baseline_kind = "upcoming_samples"
         baseline_count = int(latest.get("sample_count") or 1)
-        baseline_label = "Upcoming avg" if lang == "en" else "향후 일정 평균 시세"
+        baseline_label = "Upcoming median" if lang == "en" else "향후 일정 중앙값"
 
     diff_pct = round(((today_price - typical_price) / typical_price) * 100) if typical_price > 0 else 0
+    annual = baseline_kind in ("annual_p75", "annual_p25")
+    ref_ko, ref_en = ("연간 기준가", "annual ref") if annual else ("중앙값", "median")
     if diff_pct <= LOW_THRESHOLD_PCT:
         status = "low"
-        status_label = f"{abs(diff_pct)}% below avg" if lang == "en" else f"평균보다 {abs(diff_pct)}% 저렴"
+        status_label = f"{abs(diff_pct)}% below {ref_en}" if lang == "en" else f"{ref_ko}보다 {abs(diff_pct)}% 저렴"
     elif diff_pct >= HIGH_THRESHOLD_PCT:
         status = "high"
-        status_label = f"{diff_pct}% above avg" if lang == "en" else f"평균보다 {diff_pct}% 비쌈"
+        status_label = f"{diff_pct}% above {ref_en}" if lang == "en" else f"{ref_ko}보다 {diff_pct}% 비쌈"
     else:
         status = "typical"
-        status_label = "Typical price" if lang == "en" else "평균 수준"
+        status_label = f"Near {ref_en}" if lang == "en" else f"{ref_ko} 수준"
 
     direct_min = latest.get("direct_min_price")
     direct_min_int = int(direct_min) if isinstance(direct_min, int) and direct_min > 0 else None

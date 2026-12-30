@@ -79,12 +79,14 @@ function RouteLinks({
 function RankedRoute({
   route,
   rank,
+  targetedDestId,
   currency,
   lang,
   onFollowLink,
 }: {
   route: FlightRankingRoute;
   rank: number;
+  targetedDestId?: string;
   currency: string;
   lang: Lang;
   onFollowLink: FollowLink;
@@ -92,7 +94,7 @@ function RankedRoute({
   const en = lang === "en";
   const p = route.price;
   return (
-    <li className="tb-rank-row">
+    <li className="tb-rank-row" id={`route-${route.dest_id}`} data-targeted={targetedDestId === route.dest_id || undefined}>
       <div className="tb-rank-dest">
         <span className="tb-rank-number" aria-label={en ? `Rank ${rank}` : `${rank}위`}>
           {String(rank).padStart(2, "0")}
@@ -107,13 +109,13 @@ function RankedRoute({
       </div>
       <div className="tb-rank-fare">
         <span className="tb-rank-meta">
-          {p.is_direct != null && <b>{p.is_direct ? (en ? "Direct" : "직항") : en ? "1+ stop" : "경유"}</b>}{" "}
+          {p.is_direct != null && <b>{p.is_direct ? (en ? "Direct" : "직항") : en ? "1+ stop" : "경유 포함"}</b>}{" "}
           {p.window_label || (en ? "Round-trip" : "왕복 시세")}
         </span>
         <strong>{formatFare(route.display_today_price, currency, lang)}</strong>
-        {p.is_stale && (
+        {p.observed_date && (
           <span className="tb-label">
-            {en ? `Observed ${p.observed_date}` : `최근 관측 ${p.observed_date}`}
+            {p.is_stale ? (en ? "Last observed" : "최근 관측") : en ? "Observed" : "관측"} {p.observed_date}
           </span>
         )}
       </div>
@@ -125,7 +127,7 @@ function RankedRoute({
           </div>
         )}
         <span>
-          {p.baseline_label || (en ? "Typical fare" : "연간 평균 시세")}{" "}
+          {p.baseline_label || (en ? "Reference fare" : "기준 시세")}{" "}
           {formatFare(route.display_typical_price, currency, lang)}
         </span>
       </div>
@@ -149,6 +151,23 @@ function RankingResults({
   const [region, setRegion] = useState<(typeof REGIONS)[number]>("전체");
   const [sort, setSort] = useState("diff");
   const [direct, setDirect] = useState(false);
+  const [targetedDestId, setTargetedDestId] = useState<string>();
+
+  useEffect(() => {
+    function focusRoute() {
+      const id = /^#route-([a-z0-9-]+)$/.exec(window.location.hash)?.[1];
+      setTargetedDestId(id);
+      if (!id) return;
+      document.getElementById(`route-${id}`)?.scrollIntoView({
+        behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+        block: "center",
+      });
+    }
+    focusRoute();
+    window.addEventListener("hashchange", focusRoute);
+    return () => window.removeEventListener("hashchange", focusRoute);
+  }, [data]);
+
   const eligible = data.routes.filter((r) => !direct || r.price.is_direct === true);
   const forRegion = (name: string) => eligible.filter((r) => name === "전체" || r.region === name);
   const filtered = forRegion(region);
@@ -163,6 +182,10 @@ function RankingResults({
   const missing = filtered.filter((r) => r.price.state !== "available");
   const updated = data.last_sync_at || data.freshness.last_sync_at;
   const currency = data.origin.currency;
+  const directCount = data.summary.direct_count;
+  const stopsCount = data.summary.stops_count ?? data.routes.filter(
+    (r) => r.price.state === "available" && r.price.is_direct === false
+  ).length;
 
   return (
     <>
@@ -177,15 +200,13 @@ function RankingResults({
             {data.summary.available_count}/{data.summary.total_routes}
           </strong>
         </span>
+        <span>{en ? `Direct ${directCount} · 1+ stop ${stopsCount}` : `직항 ${directCount} · 경유 ${stopsCount}`}</span>
+        {data.observed_date && <span>{en ? "Observed" : "관측"} {data.observed_date}</span>}
         <span>
           {data.freshness.is_stale ? (en ? "Cached snapshot · " : "최근 수집 자료 · ") : ""}
           {updated
             ? `${en ? "Updated" : "갱신"} ${formatSyncTimeKst(updated, lang)}`
-            : data.observed_date
-              ? `${en ? "Observed" : "관측"} ${data.observed_date}`
-              : en
-                ? "No sync record"
-                : "갱신 기록 없음"}
+            : en ? "No sync record" : "갱신 기록 없음"}
         </span>
       </div>
       <div className="tb-rank-controls">
@@ -233,6 +254,7 @@ function RankingResults({
               <RankedRoute
                 key={route.dest_id}
                 rank={i + 1}
+                targetedDestId={targetedDestId}
                 route={route}
                 currency={currency}
                 lang={lang}
@@ -254,7 +276,7 @@ function RankingResults({
           </h2>
           <ul>
             {missing.map((route) => (
-              <li key={route.dest_id}>
+              <li key={route.dest_id} id={`route-${route.dest_id}`} data-targeted={targetedDestId === route.dest_id || undefined}>
                 <div>
                   <CountryFlag code={route.country_code} />{" "}
                   <strong>{en ? route.city_en : route.city_ko}</strong>{" "}
@@ -270,8 +292,8 @@ function RankingResults({
         <h2 className="tb-sub">{en ? "How to read these fares" : "시세를 읽는 법"}</h2>
         <p>
           {en
-            ? `Direct-first round-trip fares departing ${data.origin.label} within 1–30 days, summarized using the 75th percentile (p75) as a realistic reference. Actual checkout fares may differ.`
-            : `${data.origin.label}에서 1~30일 뒤 출발하는 왕복 일정의 직항을 우선해 수집합니다. p75(표본의 75번째 백분위수)를 활용한 참고 시세로, 결제할 때의 운임과 다를 수 있습니다.`}
+            ? `Daily cached (06:30 KST) direct-first round-trip fares (including stops when direct samples are scarce) departing ${data.origin.label} within 1–30 days. Route p75 reference fares are compared against each route's recent rolling median (7+ observed days) or annual p75 reference; not live checkout fares.`
+            : `${data.origin.label}에서 1~30일 뒤 출발하는 왕복 일정의 직항을 우선(직항 표본 부족 시 경유 포함)해 매일 06:30 KST 기준으로 수집합니다. 노선별 p75(상위 75% 지점) 대표 시세를 최근 관측 이력 중앙값(7일 이상 축적 시) 또는 연간 기준가(p75)와 비교하며, 실시간 결제 운임과 다를 수 있습니다.`}
         </p>
         <p data-disclosure>{data.travel_brands_disclosure}</p>
       </aside>
@@ -322,12 +344,12 @@ export function FlightsRankingPage({
       <header>
         <p className="tb-kicker">{en ? "Flight Fare Ranking" : "항공권 순위"}</p>
         <h1 className="tb-title" tabIndex={-1}>
-          {en ? "Live Flight Fare Ranking" : "지금 싼 해외 항공권 순위"}
+          {en ? "Flight Fare Ranking" : "지금 싼 해외 항공권 순위"}
         </h1>
         <p className="tb-intro">
           {en
-            ? `Direct-first round-trip reference fares from ${data?.origin.label ?? originCode}`
-            : `${data?.origin.label ?? "서울"} 출발 ${data?.summary.total_routes ?? 39}개 해외 도시 직항 우선 왕복 시세 비교`}
+            ? `Direct-first (including stops) round-trip reference fares from ${data?.origin.label ?? originCode}`
+            : `${data?.origin.label ?? "서울"} 출발 ${data?.summary.total_routes ?? 39}개 해외 도시 직항 우선(경유 포함) 왕복 시세 비교`}
         </p>
       </header>
       {data ? (

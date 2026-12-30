@@ -1137,9 +1137,21 @@ def _assemble_flights_ranking(origin: dict[str, Any], lang: Lang = "ko") -> dict
         else affiliates.get("travel_brands_disclosure")
         or "제휴 링크를 통해 예약하면 트립위키가 수수료를 받을 수 있습니다."
     )
+    summary = {
+        "total_routes": len(routes),
+        "available_count": len(available),
+        "cheap_count": sum(p["status"] == "low" for p in available),
+        "normal_count": sum(p["status"] == "typical" for p in available),
+        "high_count": sum(p["status"] == "high" for p in available),
+        "unavailable_count": len(routes) - len(available),
+        "direct_count": sum(p["is_direct"] is True for p in available),
+        "stops_count": sum(p["is_direct"] is False for p in available),
+        "history_baseline_count": sum(p.get("baseline_kind") == "history_days" for p in available),
+        "annual_baseline_count": sum(p.get("baseline_kind") in ("annual_p75", "annual_p25") for p in available),
+    }
     return {
         "lang": lang,
-        "page_meta": seo.flights_meta(routes, lang=lang),
+        "page_meta": seo.flights_meta(routes, lang=lang, observed_date=flight_meta["observed_date"], summary=summary),
         "origin": {**airport_info, "origin_code": origin["code"], "currency": currency},
         "origins": [
             {
@@ -1162,15 +1174,7 @@ def _assemble_flights_ranking(origin: dict[str, Any], lang: Lang = "ko") -> dict
             "flight_price": flight_meta,
             "items": {"flight_price": flight_meta},
         },
-        "summary": {
-            "total_routes": len(routes),
-            "available_count": len(available),
-            "cheap_count": sum(p["status"] == "low" for p in available),
-            "normal_count": sum(p["status"] == "typical" for p in available),
-            "high_count": sum(p["status"] == "high" for p in available),
-            "unavailable_count": len(routes) - len(available),
-            "direct_count": sum(p["is_direct"] is True for p in available),
-        },
+        "summary": summary,
         "routes": routes,
         "travel_brands_disclosure": disclosure,
     }

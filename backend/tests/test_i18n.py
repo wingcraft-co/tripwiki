@@ -197,6 +197,6 @@ def test_multi_origin_flight_sync_config_and_db_schema(api, monkeypatch):
     assert price["state"] == "available"
     assert price["currency"] == "USD"
     assert price["status"] == "low"
-    assert price["status_label"] == "17% below avg"
-    assert price["baseline_label"] == "Annual avg"
+    assert price["status_label"] == "17% below annual ref"
+    assert price["baseline_label"] == "Annual reference (p75)"
     assert "nights RT" in price["window_label"]

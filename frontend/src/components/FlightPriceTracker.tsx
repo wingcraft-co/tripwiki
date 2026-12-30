@@ -3,6 +3,8 @@ import type { Lang } from "../utils/i18n";
 import { trackEvent } from "../utils/analytics";
 import { HUB_PATHS, type FollowLink } from "../utils/routes";
 
+const FLIGHTS_DIRECT_LINK_CITIES = new Set(["jp-fukuoka", "vn-danang", "th-chiangmai"]);
+
 function roundDisplayFare(amount: number, currency: string): number {
   const val = Math.round(amount);
   if (currency === "KRW" && val >= 10000) return Math.round(val / 1000) * 1000;
@@ -36,10 +38,10 @@ function PriceGauge({ price, lang }: { price: FlightPriceInfo; lang: Lang }) {
   const typical = price.typical_price ?? today;
   const status = price.status ?? "typical";
   const pos = Math.max(6, Math.min(94, price.gauge_position ?? 50));
-  const baselineLabel = price.baseline_label || (en ? "Average" : "평균 시세");
+  const baselineLabel = price.baseline_label || (en ? "Reference" : "기준 시세");
   const ariaLabel = en
-    ? `Estimated fare ${formatFare(today, price.currency, lang)} is ${price.status_label || "typical"} compared to ${baselineLabel} ${formatFare(typical, price.currency, lang)}.`
-    : `항공권 예상 시세 ${formatFare(today, price.currency, lang)}은 ${baselineLabel} ${formatFare(typical, price.currency, lang)} 대비 ${price.status_label || "평균 수준"}입니다.`;
+    ? `Estimated fare ${formatFare(today, price.currency, lang)} is ${price.status_label || "at the reference level"} compared to ${baselineLabel} ${formatFare(typical, price.currency, lang)}.`
+    : `항공권 예상 시세 ${formatFare(today, price.currency, lang)}은 ${baselineLabel} ${formatFare(typical, price.currency, lang)} 대비 ${price.status_label || "기준 수준"}입니다.`;
 
   return (
     <div className="tb-flight-gauge" role="img" aria-label={ariaLabel} data-status={status}>
@@ -85,6 +87,9 @@ export function FlightPriceTracker({
   const affiliateUrl = hasPrice ? safeHttps(price?.affiliate_url) : null;
   const flightHours = !en && trip.origin.code === "KR" ? trip.flight_from_origin : null;
   const freshness = trip.freshness?.items.flight_price;
+  const observedDate = price?.observed_date;
+  const showObservation = observedDate && !freshness?.label.includes(observedDate);
+  const linkToRoute = trip.origin.code === "KR" && FLIGHTS_DIRECT_LINK_CITIES.has(trip.destination.id);
   const eyebrowBase = price?.window_label
     ? en
       ? price.window_label
@@ -135,7 +140,7 @@ export function FlightPriceTracker({
                 <p className="tb-flight-price-value">{formatFare(price.today_price!, price.currency, lang)}</p>
               </div>
               <span className="tb-flight-status" data-status={price.status || "typical"}>
-                {price.status_label || (en ? "Typical price" : "평균 수준")}
+                {price.status_label || (en ? "Reference" : "기준 수준")}
               </span>
             </div>
 
@@ -147,9 +152,10 @@ export function FlightPriceTracker({
               <p className="tb-flight-meta-route">
                 {search.origin.label} → {search.destination.label}
               </p>
-              {freshness && (
-                <p className={freshness.is_stale ? "tb-freshness-label tb-freshness-stale" : "tb-freshness-label"}>
-                  {freshness.label}
+              {(freshness || showObservation) && (
+                <p className={freshness?.is_stale ? "tb-freshness-label tb-freshness-stale" : "tb-freshness-label"}>
+                  {freshness?.label}
+                  {showObservation && `${freshness?.label ? " · " : ""}${en ? "Observed" : "관측"} ${observedDate}`}
                 </p>
               )}
             </div>
@@ -247,8 +253,16 @@ export function FlightPriceTracker({
 
       {search?.destination.note && <p className="tb-flight-note">{search.destination.note}</p>}
       {onFollowLink && (
-        <a className="tb-link tb-hub-all" href={HUB_PATHS.flights} onClick={onFollowLink}>
-          {en ? "Compare flight fares across all cities →" : "39개 도시 항공권 시세 전체 비교 →"}
+        <a
+          className="tb-link tb-hub-all"
+          href={linkToRoute ? `${HUB_PATHS.flights}#route-${trip.destination.id}` : HUB_PATHS.flights}
+          onClick={onFollowLink}
+        >
+          {linkToRoute
+            ? en
+              ? `Compare ${trip.destination.city_name_en} round-trip fare in ranking →`
+              : `${trip.destination.city_name_ko} 왕복 항공권 순위에서 비교 →`
+            : en ? "Compare flight fares across all cities →" : "39개 도시 항공권 시세 전체 비교 →"}
         </a>
       )}
     </section>
