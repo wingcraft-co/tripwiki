@@ -200,15 +200,15 @@ def test_api_and_ssr_expose_stored_flight_price_snapshot(api, monkeypatch):
     assert price["baseline_kind"] == "annual_p75"
     assert price["window_label"] == "12~1월 출발, 2~5박 왕복"
     assert price["status"] == "high"
-    assert price["status_label"] == "평균보다 15% 비쌈"
+    assert price["status_label"] == "연간 기준가보다 15% 비쌈"
     assert price["affiliate_url"] == "https://www.aviasales.com/search/SEL1512TYO19121?t=KE&marker=54321"
     expected_dep, expected_ret = default_search_dates("JP")
     assert f"on+{expected_dep}+through+{expected_ret}" in r["flight_search"]["google_flights_url"]
 
     ssr_html = api.get("/city/jp-tokyo").text
     assert "약 395,000원" in ssr_html
-    assert "연간 평균 시세 약 342,000원" in ssr_html
-    assert "평균보다 15% 비쌈" in ssr_html
+    assert "연간 기준가(p75) 약 342,000원" in ssr_html
+    assert "연간 기준가보다 15% 비쌈" in ssr_html
     assert "~" not in ssr_html.split("항공권 가격</h2>", 1)[1].split("</p>", 2)[1].split("시세", 1)[1]
 
 
@@ -281,7 +281,7 @@ def test_summarize_realistic_offers_prioritizes_direct_fresh_p75_and_excludes_la
     assert view["baseline_kind"] == "annual_p75"
     assert view["status"] == "high"
     assert view["diff_pct"] == 18
-    assert view["status_label"] == "평균보다 18% 비쌈"
+    assert view["status_label"] == "연간 기준가보다 18% 비쌈"
     assert view["is_direct"] is True
 
 
@@ -325,3 +325,31 @@ def test_round_display_fare_and_legacy_upgrade_detection(api):
         },
     )
     assert db.needs_flight_p75_upgrade() is False
+
+
+@pytest.mark.parametrize("kind,ko,en", [
+    ("history_days", "최근 7일 중앙값", "Last 7-day median"),
+    ("annual_p75", "연간 기준가(p75)", "Annual reference (p75)"),
+    ("annual_p25", "연간 기준가(p25)", "Annual reference (p25)"),
+    ("upcoming_samples", "향후 일정 중앙값", "Upcoming median"),
+])
+@pytest.mark.parametrize("amount", [80000, 100000, 120000])
+def test_comparison_labels_follow_actual_baseline(kind, ko, en, amount):
+    row = {"observed_date": "2026-12-07", "fetched_at": "2026-12-07T00:00:00Z",
+           "p25_price" if kind == "annual_p25" else "p75_price": amount, "median_price": 100000}
+    annual = kind in ("annual_p75", "annual_p25")
+    if annual:
+        row[kind + "_price"] = 100000
+    history = [row]
+    if kind == "history_days":
+        history += [{"p75_price": 100000}] * 6
+    ko_ref, en_ref = ("연간 기준가", "annual ref") if annual else ("중앙값", "median")
+    ko_status, en_status = {
+        80000: (f"{ko_ref}보다 20% 저렴", f"20% below {en_ref}"),
+        100000: (f"{ko_ref} 수준", f"Near {en_ref}"),
+        120000: (f"{ko_ref}보다 20% 비쌈", f"20% above {en_ref}"),
+    }[amount]
+    for lang, label, status in (("ko", ko, ko_status), ("en", en, en_status)):
+        price = build_flight_price_view(history, currency="KRW", lang=lang)
+        assert price["baseline_kind"] == kind and price["baseline_label"] == label
+        assert price["status_label"] == status

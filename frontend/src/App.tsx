@@ -201,7 +201,7 @@ export default function App() {
     if (pathname === path) return;
     setSafetyOverride(null);
     const next = new URL(path, window.location.origin);
-    const targetHub = hubAt(path);
+    const targetHub = hubAt(next.pathname);
     if (queryOrigin && (id || targetHub === "flights" || targetHub === "voltage")) {
       next.searchParams.set("from", requestedOrigin);
     }
@@ -214,6 +214,16 @@ export default function App() {
     }
   };
   const onNavigate: FollowLink = (event) => followLocalLink(event, (path) => navigate(path));
+  const onFlightLink: FollowLink = (event) => {
+    const { pathname, hash } = event.currentTarget;
+    if (hash.startsWith("#route-") &&
+        !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
+      event.preventDefault();
+      navigate(pathname + hash);
+      return true;
+    }
+    return onNavigate(event);
+  };
   const [focusRequest, setFocusRequest] = useState<"title" | "entry" | "safety" | null>(null);
   useEffect(() => {
     if (!focusRequest || (isBriefing && !currentBriefing)) return;
@@ -381,7 +391,7 @@ export default function App() {
             />
           ),
           guide: <CityGuideSection destination={currentBriefing.destination} guide={currentBriefing.city_guide} fx={currentBriefing.fx} lang={lang} />,
-          flights: <FlightPriceTracker trip={currentBriefing} lang={lang} onFollowLink={onNavigate} />,
+          flights: <FlightPriceTracker trip={currentBriefing} lang={lang} onFollowLink={onFlightLink} />,
         }
       : null;
 

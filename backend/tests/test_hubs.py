@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 from datetime import date, datetime, timezone
+from html import escape
 
 import pytest
 
@@ -26,7 +27,6 @@ def _seed_fare(origin: str, dest: str, currency: str, observed: str, today_p75: 
             "transfers": 0 if is_direct else 1,
             "affiliate_path": "/search/SEL2812TYO01011",
             "annual_p75_price": annual_p75,
-            "window_label": "직항 왕복",
             "sample_depart_date": "2026-12-28",
             "sample_return_date": "2027-01-01",
         },
@@ -52,6 +52,9 @@ def test_flights_ranking_api_cache_sort_and_multi_origin(api, monkeypatch):
     assert data["summary"]["total_routes"] == 39
     assert data["summary"]["available_count"] == 2
     assert data["summary"]["direct_count"] == 1
+    assert data["summary"]["stops_count"] == 1
+    assert data["summary"]["annual_baseline_count"] == 2
+    assert data["summary"]["history_baseline_count"] == 0
     assert data["routes"][0]["dest_id"] == "jp-tokyo"
     assert data["routes"][1]["dest_id"] == "th-bangkok"
     assert all(r["price"]["state"] != "available" for r in data["routes"][2:])
@@ -176,3 +179,49 @@ def test_holidays_tool_api_cross_month_and_caveats(api):
     assert en_doc.status_code == 200 and "FAQPage" in en_doc.text and "Accept-Language" in en_doc.headers["vary"]
     redir = api.get("/tools/holidays/", follow_redirects=False)
     assert redir.status_code == 301 and redir.headers["location"] == "/tools/holidays"
+
+
+@pytest.mark.parametrize("lang", ["ko", "en"])
+def test_flight_ranking_and_city_snapshot_parity(api, lang):
+    sitemap = api.get("/sitemap.xml").content
+    for day in range(1, 8):
+        _seed_fare("SEL", "FUK", "KRW", f"2026-12-0{day}", 240000 if day == 7 else 300000, 400000)
+    _seed_fare("SEL", "DAD", "KRW", "2026-12-06", 480000, 400000, is_direct=False)
+    params = {"lang": lang, "from": "KR"}
+    data = api.get("/api/flights/ranking", params=params).json()
+    html = api.get("/flights", params=params).text
+    summary = data["summary"]
+    assert summary["history_baseline_count"] == summary["annual_baseline_count"] == 1
+    assert summary["direct_count"] == summary["stops_count"] == 1
+    meta = data["page_meta"]
+    page = meta["schema"]["@graph"][0]
+    assert page["dateModified"] == data["observed_date"] == "2026-12-07"
+    assert page["description"] == meta["description"] and data["observed_date"] in meta["description"]
+    assert page["url"] == meta["canonical"] and page["url"].endswith("/flights")
+    assert f'<title>{meta["title"]}</title>' in html
+    assert f'<meta name="description" content="{escape(meta["description"])}">' in html
+    schema = html.split('<script id="trip-schema" type="application/ld+json">')[1].split('</script>')[0]
+    assert json.loads(schema) == meta["schema"]
+    assert api.get("/sitemap.xml").content == sitemap
+    assert data["freshness"]["schedule_label"] in html
+    assert "Live Flight Fare Ranking" not in html and "평균 대비" not in html
+    if lang == "en":
+        assert "Flight Fare Ranking | 39 Direct-First Round-Trip Fares (Incl. Stops)" in meta["title"]
+        assert "daily cached" in meta["description"] and "1 direct · 1 with stops" in html
+    else:
+        assert "직항 우선(경유 포함) 왕복 시세 비교" in meta["title"]
+        assert "직항 우선(경유 포함)" in meta["description"] and "직항 1개 · 경유 1개" in html
+    assert html.count('<li id="route-') == summary["total_routes"]
+    for slug, ko_ref, en_ref, ko_stop, en_stop in [
+        ("jp-fukuoka", "최근 7일 중앙값", "Last 7-day median", "직항", "Direct"),
+        ("vn-danang", "연간 기준가(p75)", "Annual reference (p75)", "경유 포함", "1+ stop"),
+    ]:
+        price = next(r["price"] for r in data["routes"] if r["dest_id"] == slug)
+        assert price == api.get("/api/trip", params={**params, "to": slug}).json()["flight_search"]["price"]
+        assert price["baseline_label"] == (en_ref if lang == "en" else ko_ref)
+        row = html.split(f'<li id="route-{slug}">')[1].split('</li>')[0]
+        city = api.get(f"/city/{slug}", params=params).text
+        assert price["status_label"] in city and f'{price["diff_pct"]:+}%' in row
+        for value in (price["window_label"], price["baseline_label"], en_stop if lang == "en" else ko_stop,
+                      f'<time datetime="{price["observed_date"]}">{price["observed_date"]}</time>'):
+            assert value in row and value in city

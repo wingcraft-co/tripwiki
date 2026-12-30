@@ -186,6 +186,7 @@ export interface FlightSearch {
   destination: FlightEndpoint;
   google_flights_url: string;
   price?: FlightPriceInfo;
+  ranking_url?: string | null;
 }
 
 export interface PublicHoliday {
@@ -413,6 +414,10 @@ export interface FlightRankingSummary {
   high_count: number;
   unavailable_count: number;
   direct_count: number;
+  stops_count?: number;
+  history_baseline_count?: number;
+  annual_baseline_count?: number;
+  upcoming_baseline_count?: number;
 }
 
 export interface FlightRankingOriginOption {

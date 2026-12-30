@@ -278,3 +278,31 @@ def test_travelpayouts_drive_in_every_document_head(api, path):
     head = html.split("</head>", 1)[0]
     assert head.count("https://emrldco.com/NjA5NzY1.js?t=609765") == 1
     assert html.count("emrldco.com") == 1  # only once, and only in <head>
+
+
+@pytest.mark.parametrize("lang", ["ko", "en"])
+def test_korea_city_links_to_existing_ranking_fragments_without_fares(api, lang):
+    query = f"?lang={lang}&from=KR"
+    hub, html = get_document(api, "/flights" + query, BASE + "/flights")
+    assert "dateModified" not in hub.schema[0]
+    assert hub.schema[0]["description"] == hub.meta["description"]
+    for slug in ("ae-dubai", "jp-okinawa", "vn-phuquoc", "jp-tokyo", "fr-paris"):
+        path = "/city/" + slug
+        doc, city = get_document(api, path + query, BASE + path)
+        trip_flight = api.get(f"/api/trip?from=KR&to={slug}&lang={lang}").json()["flight_search"]
+        if slug in ("jp-tokyo", "fr-paris"):
+            assert "/flights#route-" not in city
+            assert trip_flight["ranking_url"] is None
+            continue
+        dest = DESTINATION_MAP[slug]
+        text = (f"Compare {dest['city_name_en']} round-trip fare in Flight Ranking" if lang == "en"
+                else f"{dest['city_name_ko']} 왕복 항공권 순위에서 비교하기")
+        assert doc.hrefs.count(f"/flights#route-{slug}") == 1 and text in city
+        assert trip_flight["ranking_url"] == f"/flights#route-{slug}"
+        assert html.count(f'id="route-{slug}"') == 1
+        other, _ = get_document(api, f"{path}?lang={lang}&from=US", BASE + path)
+        assert not any(h.startswith("/flights#route-") for h in other.hrefs)
+        assert api.get(f"/api/trip?from=US&to={slug}&lang={lang}").json()["flight_search"]["ranking_url"] is None
+    llms = api.get("/llms.txt").text
+    assert "직항 우선(경유 포함) 왕복 시세와 노선별 중앙값·연간 기준가 대비 가격 비교" in llms
+    assert "평균 대비" not in llms
