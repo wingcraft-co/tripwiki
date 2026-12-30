@@ -50,15 +50,25 @@ function RouteLinks({
         href={href}
         target="_blank"
         rel={isAffiliate ? "sponsored noopener noreferrer" : "noopener noreferrer"}
-        onClick={() =>
+        onClick={() => {
           trackEvent("flight_ranking_click", {
             city: route.dest_id,
             rank: rank ?? 0,
             provider: isAffiliate ? "affiliate" : "google_flights",
             state: route.price.state,
             lang,
-          })
-        }
+          });
+          if (isAffiliate) {
+            trackEvent("affiliate_outbound_click", {
+              city: route.dest_id,
+              offer_id: "flight-aviasales",
+              affiliate_network: "travelpayouts",
+              placement: "flights_ranking",
+              rank: rank ?? 0,
+              lang,
+            });
+          }
+        }}
       >
         {rank ? (en ? "View flights" : "항공권 보기") : en ? "Google Flights" : "Google 항공편"} ↗
       </a>
