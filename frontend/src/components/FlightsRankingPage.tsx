@@ -220,7 +220,16 @@ function RankingResults({
         <div className="tb-rank-options">
           <label>
             {en ? "Origin" : "출발지"}{" "}
-            <select value={data.origin.origin_code} onChange={(e) => onOrigin(e.target.value)}>
+            <select
+              value={data.origin.origin_code}
+              onChange={(e) => {
+                if (window.location.hash.startsWith("#route-")) {
+                  window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+                  setTargetedDestId(undefined);
+                }
+                onOrigin(e.target.value);
+              }}
+            >
               {data.origins.map((o) => (
                 <option key={o.code} value={o.code}>
                   {en ? o.name_en : o.name_ko} ({o.airport_code})

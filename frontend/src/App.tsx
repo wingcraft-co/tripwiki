@@ -216,8 +216,7 @@ export default function App() {
   const onNavigate: FollowLink = (event) => followLocalLink(event, (path) => navigate(path));
   const onFlightLink: FollowLink = (event) => {
     const { pathname, hash } = event.currentTarget;
-    // A full reload would replace query-only origin/language choices with browser defaults.
-    if ((queryOrigin || route.searchParams.has("lang")) && hash.startsWith("#route-") &&
+    if (hash.startsWith("#route-") &&
         !event.defaultPrevented && event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
       event.preventDefault();
       navigate(pathname + hash);

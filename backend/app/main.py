@@ -1072,6 +1072,7 @@ def current_flight_search(
     return {
         **base,
         "price": price,
+        "ranking_url": seo.flights_direct_link_href(dest["id"], origin["code"]),
     }
 
 
@@ -1148,6 +1149,7 @@ def _assemble_flights_ranking(origin: dict[str, Any], lang: Lang = "ko") -> dict
         "stops_count": sum(p["is_direct"] is False for p in available),
         "history_baseline_count": sum(p.get("baseline_kind") == "history_days" for p in available),
         "annual_baseline_count": sum(p.get("baseline_kind") in ("annual_p75", "annual_p25") for p in available),
+        "upcoming_baseline_count": sum(p.get("baseline_kind") == "upcoming_samples" for p in available),
     }
     return {
         "lang": lang,

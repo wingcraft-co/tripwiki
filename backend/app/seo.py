@@ -120,7 +120,13 @@ def home_meta(lang: str = "ko") -> dict:
 
 
 FLIGHTS_PATH = "/flights"
-FLIGHTS_DIRECT_LINK_CITY_IDS = frozenset({"jp-fukuoka", "vn-danang", "th-chiangmai"})
+FLIGHTS_DIRECT_LINK_CITY_IDS = frozenset({"ae-dubai", "jp-okinawa", "vn-phuquoc"})
+
+
+def flights_direct_link_href(dest_id: str, origin_code: str) -> str | None:
+    if origin_code == "KR" and dest_id in FLIGHTS_DIRECT_LINK_CITY_IDS:
+        return f"{FLIGHTS_PATH}#route-{dest_id}"
+    return None
 VOLTAGE_TOOL_PATH = "/tools/voltage"
 ENTRY_TOOL_PATH = "/tools/entry"
 HOLIDAYS_TOOL_PATH = "/tools/holidays"
@@ -453,10 +459,10 @@ def _city_fare_html(dest: dict, origin: dict, flight: dict, lang: str) -> str:
         label = "Fare" if lang == "en" else "시세"
         html = (f'<p>{_fare_context(price, lang)} / {label} {escape(today)} '
                 f'({escape(price["status_label"])}, {_fare_baseline(price, lang)} {escape(typical)})</p>')
-    if origin.get("code") == "KR" and dest["id"] in FLIGHTS_DIRECT_LINK_CITY_IDS:
+    href = flights_direct_link_href(dest["id"], origin.get("code", ""))
+    if href:
         text = (f"Compare {dest['city_name_en']} round-trip fare in Flight Ranking" if lang == "en"
                 else f"{dest['city_name_ko']} 왕복 항공권 순위에서 비교하기")
-        href = f"{FLIGHTS_PATH}#route-{dest['id']}"
         html += f"<p>{link(text, href)}</p>"
     return html
 
@@ -498,7 +504,9 @@ def flights_body(ranking: dict, lang: str = "ko") -> str:
         rows.append(
             f'<li id="route-{escape(route["dest_id"])}">{link(city, route["city_url"])} ({escape(route["airport_label"])}) — {details}. {" · ".join(outbound_links)}</li>'
         )
+    upcoming = s.get("upcoming_baseline_count", 0)
     if lang == "en":
+        upcoming_en = f" · Upcoming median: {upcoming} routes" if upcoming else ""
         return document_body(f'''
             <nav aria-label="Breadcrumb">{link("Home", "/")} / Flight Fare Ranking</nav>
             <h1>Flight Fare Ranking</h1>
@@ -507,12 +515,13 @@ def flights_body(ranking: dict, lang: str = "ko") -> str:
             <section><h2>Summary</h2><p>{s["available_count"]} of {s["total_routes"]} routes available
             ({s["cheap_count"]} lower, {s["normal_count"]} near reference, {s["high_count"]} higher).
             {s["direct_count"]} direct · {s["stops_count"]} with stops.</p>
-            <p>Recent median: {s["history_baseline_count"]} routes · Annual reference ({annual_basis}): {s["annual_baseline_count"]} routes.</p>
+            <p>Recent median: {s["history_baseline_count"]} routes · Annual reference ({annual_basis}): {s["annual_baseline_count"]} routes{upcoming_en}.</p>
             <p>We prioritize the 75th percentile (p75) of round-trip fares departing in 1–30 days, with regional stay lengths.
             Cached fares are not checkout prices. Collection schedule: {schedule}.</p></section>
             <section><h2>Routes</h2><p>{escape(ranking["travel_brands_disclosure"])}</p>
             <ol id="routes">{"".join(rows)}</ol></section>
         ''', lang="en")
+    upcoming_ko = f" · 향후 일정 중앙값 {upcoming}개" if upcoming else ""
     return document_body(f'''
         <nav aria-label="현재 위치">{link("홈", "/")} / 항공권 순위</nav>
         <h1>지금 싼 해외 항공권 순위</h1>
@@ -521,7 +530,7 @@ def flights_body(ranking: dict, lang: str = "ko") -> str:
         <section><h2>시세 요약</h2><p>전체 {s['total_routes']}개 노선 중 시세 확인 {s['available_count']}개,
         저렴 {s['cheap_count']}개 · 기준가 수준 {s['normal_count']}개 · 높음 {s['high_count']}개.
         직항 {s['direct_count']}개 · 경유 {s['stops_count']}개 · 시세 미확인 {s['unavailable_count']}개.</p>
-        <p>비교 기준: 최근 이력 중앙값 {s['history_baseline_count']}개 · 연간 기준가({annual_basis}) {s['annual_baseline_count']}개.</p>
+        <p>비교 기준: 최근 이력 중앙값 {s['history_baseline_count']}개 · 연간 기준가({annual_basis}) {s['annual_baseline_count']}개{upcoming_ko}.</p>
         <p>관측일에서 1~30일 뒤 출발하는 지역별 체류 조건의 왕복 운임 중 75백분위수(p75)를 대표가로 우선 사용합니다.
         {schedule} 수집한 캐시 시세이며 실시간 결제 운임이 아닙니다.</p></section>
         <section><h2>도시별 항공권 시세</h2><p>{escape(ranking['travel_brands_disclosure'])}</p>

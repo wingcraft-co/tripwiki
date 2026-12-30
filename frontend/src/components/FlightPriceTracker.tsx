@@ -3,8 +3,6 @@ import type { Lang } from "../utils/i18n";
 import { trackEvent } from "../utils/analytics";
 import { HUB_PATHS, type FollowLink } from "../utils/routes";
 
-const FLIGHTS_DIRECT_LINK_CITIES = new Set(["jp-fukuoka", "vn-danang", "th-chiangmai"]);
-
 function roundDisplayFare(amount: number, currency: string): number {
   const val = Math.round(amount);
   if (currency === "KRW" && val >= 10000) return Math.round(val / 1000) * 1000;
@@ -89,7 +87,7 @@ export function FlightPriceTracker({
   const freshness = trip.freshness?.items.flight_price;
   const observedDate = price?.observed_date;
   const showObservation = observedDate && !freshness?.label.includes(observedDate);
-  const linkToRoute = trip.origin.code === "KR" && FLIGHTS_DIRECT_LINK_CITIES.has(trip.destination.id);
+  const rankingUrl = search?.ranking_url || null;
   const eyebrowBase = price?.window_label
     ? en
       ? price.window_label
@@ -255,10 +253,10 @@ export function FlightPriceTracker({
       {onFollowLink && (
         <a
           className="tb-link tb-hub-all"
-          href={linkToRoute ? `${HUB_PATHS.flights}#route-${trip.destination.id}` : HUB_PATHS.flights}
+          href={rankingUrl || HUB_PATHS.flights}
           onClick={onFollowLink}
         >
-          {linkToRoute
+          {rankingUrl
             ? en
               ? `Compare ${trip.destination.city_name_en} round-trip fare in ranking →`
               : `${trip.destination.city_name_ko} 왕복 항공권 순위에서 비교 →`
