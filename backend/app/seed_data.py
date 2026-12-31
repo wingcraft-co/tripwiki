@@ -919,9 +919,9 @@ DESTINATIONS: list[dict[str, Any]] = [
         "tip_culture": "팁 문화 거의 없음",
         "tap_water": "반드시 생수 음용 (샤워기 필터 추천)",
         "payment_tip": "그랩 이동 매우 저렴, 야시장, 호핑투어 현금(MYR) 준비",
-        "emergency": {"police": "999", "ambulance": "999", "embassy": "+60-3-4251-2336"},
+        "emergency": {"police": "999", "ambulance": "999", "embassy": "+60-88-206-110"},
         "safety_notes": [
-            "도착일 포함 3일 이내 MDAC 무료 온라인 등록 필수",
+            "도착일 포함 3일 이내 MDAC(여행정보 및 건강신고) 무료 온라인 등록 필수",
             "반딧불 투어 시 모기 기피제, 긴팔 얇은 옷 추천",
         ],
         "gear_tags": ["adapter", "water_filter", "waterproof", "sun"],
@@ -958,7 +958,7 @@ DESTINATIONS: list[dict[str, Any]] = [
         "payment_tip": "그랩(Grab)과 쇼핑몰 카드 결제 편리, 야시장과 로컬 푸드코트 현금(MYR) 준비",
         "emergency": {"police": "999", "ambulance": "999", "embassy": "+60-3-4251-2336"},
         "safety_notes": [
-            "도착일 포함 3일 이내 MDAC 무료 온라인 등록 필수",
+            "도착일 포함 3일 이내 MDAC(여행정보 및 건강신고) 무료 온라인 등록 필수",
             "모스크 방문 시 복장 규정 준수 (어깨, 무릎 가리는 복장 또는 대여 가운 이용)",
             "실내 냉방이 매우 강해 얇은 겉옷과 스콜 대비 접이식 우산 추천",
         ],

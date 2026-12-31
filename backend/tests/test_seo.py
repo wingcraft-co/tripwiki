@@ -88,9 +88,9 @@ def test_home_city_index(api):
 
 def test_initial_html_city_documents(api):
     docs = []
-    for slug, city, official, review in [
-        ("jp-fukuoka", "후쿠오카", "https://vjw-lp.digital.go.jp/ko/", None),
-        ("tw-taipei", "타이베이", "https://twac.immigration.gov.tw", "2026-11-27"),
+    for slug, city, official, review, modified in [
+        ("jp-fukuoka", "후쿠오카", "https://vjw-lp.digital.go.jp/ko/", None, "2026-11-28"),
+        ("tw-taipei", "타이베이", "https://twac.immigration.gov.tw", "2027-01-01", "2027-01-01"),
     ]:
         path = f"/city/{slug}"
         doc, html = get_document(api, path)
@@ -103,7 +103,7 @@ def test_initial_html_city_documents(api):
         webpage, breadcrumb = doc.schema
         assert webpage["@type"] == "WebPage" and webpage["inLanguage"] == "ko"
         assert webpage["about"] == {"@type": "Place", "name": city}
-        assert webpage["url"] == BASE + path and webpage["dateModified"] == "2026-11-28"
+        assert webpage["url"] == BASE + path and webpage["dateModified"] == modified
         assert breadcrumb["@type"] == "BreadcrumbList"
         assert [step["item"] for step in breadcrumb["itemListElement"]] == [BASE + "/", BASE + path]
         assert "FAQPage" not in html
@@ -182,7 +182,7 @@ def test_sitemap_only_canonical_200_documents(api):
         *(f"/city/{slug}" for slug in DESTINATION_MAP),
     }
     assert len(root) == len(urls) == 49 and set(urls) == {BASE + path for path in expected}
-    assert urls[BASE + "/city/tw-taipei"] == "2026-11-28"
+    assert urls[BASE + "/city/tw-taipei"] == "2027-01-01"
     assert urls[BASE + "/city/jp-fukuoka"] == "2026-11-28" and urls[BASE + "/"] is None
     for url, lastmod in urls.items():
         doc, _ = get_document(api, urlsplit(url).path)

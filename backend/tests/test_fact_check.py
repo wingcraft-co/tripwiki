@@ -1,4 +1,4 @@
-"""Facts re-verified against official MOFA mission pages on 2026-11-30."""
+"""Facts re-verified against official MOFA mission pages (2026-11-30; Kotakinabalu/China/Malaysia updated 2027-01-01)."""
 import pytest
 
 from app.seed_data import DESTINATION_MAP
@@ -32,7 +32,8 @@ MISSION_PHONES = {
     "th-chiangmai": "+66-2-481-6000",
     "th-phuket": "+66-2-481-6000",
     "sg-singapore": "+65-6256-1188",
-    "my-kotakinabalu": "+60-3-4251-2336",
+    # overseas.mofa.go.kr/my-kk-ko: 주코타키나발루 대한민국 분관 대표번호 +60-88-206-110 (사바·사라왁 관할, 2027-01-01 확인)
+    "my-kotakinabalu": "+60-88-206-110",
     "my-kualalumpur": "+60-3-4251-2336",
     "fr-paris": "+33-1-4753-0101",
     "gb-london": "+44-20-7227-5500",
@@ -70,10 +71,22 @@ def test_china_visa_free_extended_to_2028():
     d = DESTINATION_MAP["cn-shanghai"]
     summary = d["visa_summary"]
     assert "2028-12-31" in summary and "30일" in summary
-    assert d["entry_requirements"]["verified_at"] == "2026-12-01"
+    assert "C-ETA" in summary and "2027-01-04" in summary and "2027-03-31" in summary
+    assert d["entry_requirements"]["verified_at"] == "2027-01-01"
     sources = d["entry_requirements"]["official_sources"]
     assert "https://www.mfa.gov.cn/wjbzwfwpt/kzx/tzgg/202612/t20261201_12070696.html" in sources
     assert "https://kr.china-embassy.gov.cn/yhjl/202612/t20261201_12070827.htm" in sources
+    assert "https://www.0404.go.kr/bbs/safetyNtc/2347937/detail2?ntnCd=189" in sources
+
+
+@pytest.mark.parametrize("dest_id", ["my-kotakinabalu", "my-kualalumpur"])
+def test_malaysia_mdac_2027_health_declaration(dest_id):
+    d = DESTINATION_MAP[dest_id]
+    summary = d["visa_summary"]
+    assert "MDAC" in summary and "건강신고" in summary and "2027-01-01" in summary
+    assert d["entry_requirements"]["verified_at"] == "2027-01-01"
+    sources = d["entry_requirements"]["official_sources"]
+    assert "https://www.0404.go.kr/bbs/safetyNtc/13155/detail2?ntnCd=56" in sources
 
 
 def test_nz_declaration_not_overstated():
