@@ -123,9 +123,9 @@ def test_entry_tool_api_and_ssr(api):
     data = r1.json()
     assert data["summary"]["total_countries"] == 24
     assert data["summary"]["total_cities"] == 39
-    assert data["summary"]["verified_count"] == 17
+    assert data["summary"]["verified_count"] == 18
     # Unverified countries keep verified_at as None (never fabricated).
-    assert sum(1 for i in data["items"] if i["verified_at"] is None) == 7
+    assert sum(1 for i in data["items"] if i["verified_at"] is None) == 6
 
     en_doc = api.get("/tools/entry", params={"lang": "en"})
     assert en_doc.status_code == 200 and "FAQPage" in en_doc.text and "Accept-Language" in en_doc.headers["vary"]
